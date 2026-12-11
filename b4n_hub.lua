@@ -1,5 +1,5 @@
 --[[
-  b4n hub | POTATO FPS v3.0 | Roblox / Real Executor
+  b4n hub | POTATO FPS v3.0.1 | Roblox / Real Executor
   FastFlags permitidas + painel independente.
   Perfis selecionaveis: Low, Medium, Hard, Potato, Desligado.
   Fechar painel nao desliga os ajustes. Clique em DESATIVAR TUDO para restaurar.
@@ -9,7 +9,7 @@
   Nenhum RemoteEvent, hook, loop de objetos do mapa ou modificacao de personagens.
 ]]
 
-local VERSION = "3.0.0"
+local VERSION = "3.0.1"
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -365,27 +365,44 @@ local function potatoRestore(id, token)
     end
 end
 
+-- Uma unica varredura para TODOS os efeitos ativos; evita N scans do mapa.
+local function potatoScan()
+    local token=(state.potatoScanToken or 0)+1
+    state.potatoScanToken=token
+    local haveAny=false
+    for _, opt in ipairs(POTATO_OPTIONS) do
+        if state.potatoOn[opt.id] then haveAny=true; break end
+    end
+    if not haveAny then return end
+    task.spawn(function()
+        if state.potatoScanToken~=token then return end
+        for _, obj in ipairs({Lighting,workspace.Terrain}) do
+            for _, opt in ipairs(POTATO_OPTIONS) do
+                if state.potatoOn[opt.id] then potatoApplyObject(opt.id,obj) end
+            end
+        end
+        for _, rootObj in ipairs({Lighting,workspace}) do
+            if state.potatoScanToken~=token then return end
+            local objects=rootObj:GetDescendants()
+            for i, obj in ipairs(objects) do
+                if state.potatoScanToken~=token then return end
+                for _, opt in ipairs(POTATO_OPTIONS) do
+                    if state.potatoOn[opt.id] then potatoApplyObject(opt.id,obj) end
+                end
+                if i%120==0 then task.wait() end
+            end
+        end
+    end)
+end
+
 local function potatoSet(id, on)
     if state.potatoOn[id] == on then return end
-    state.potatoOn[id] = on
-    local generation=(state.potatoGeneration[id] or 0)+1
-    state.potatoGeneration[id]=generation
-    if on then
-        task.spawn(function()
-            -- Inclui propriedades dos servicos e percorre o mapa em lotes.
-            potatoApplyObject(id,Lighting)
-            potatoApplyObject(id,workspace.Terrain)
-            for _, rootObj in ipairs({Lighting, workspace}) do
-                local objects=rootObj:GetDescendants()
-                for n, obj in ipairs(objects) do
-                    if not state.potatoOn[id] or state.potatoGeneration[id]~=generation then return end
-                    potatoApplyObject(id,obj)
-                    if n%120 == 0 then task.wait() end
-                end
-            end
-        end)
-    else
-        task.spawn(function() potatoRestore(id,generation) end)
+    state.potatoOn[id]=on
+    local token=(state.potatoGeneration[id] or 0)+1
+    state.potatoGeneration[id]=token
+    potatoScan()
+    if not on then
+        task.spawn(function() potatoRestore(id,token) end)
     end
 end
 
