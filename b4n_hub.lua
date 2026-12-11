@@ -1,7 +1,7 @@
 --[[
-  b4n hub | HARD FPS v2.0 | Roblox / Real Executor
+  b4n hub | POTATO FPS v3.0 | Roblox / Real Executor
   FastFlags permitidas + painel independente.
-  Perfis selecionaveis: Low, Medium, Hard, Desligado.
+  Perfis selecionaveis: Low, Medium, Hard, Potato, Desligado.
   Fechar painel nao desliga os ajustes. Clique em DESATIVAR TUDO para restaurar.
 
   OBS: FastFlags mudam conforme o Roblox. Algumas exigem reiniciar o jogo;
@@ -9,12 +9,13 @@
   Nenhum RemoteEvent, hook, loop de objetos do mapa ou modificacao de personagens.
 ]]
 
-local VERSION = "2.0.0"
+local VERSION = "3.0.0"
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
+local Lighting = game:GetService("Lighting")
 local player = Players.LocalPlayer
 if not player then return warn("[b4n hub] LocalPlayer indisponivel") end
 
@@ -72,6 +73,19 @@ local PROFILES = {
     Low = {"quality", "texon", "tex", "aa", "grassmax", "grassmin"},
     Medium = {"quality", "texon", "tex", "aa", "grassmax", "grassmin", "grassmov", "csg0", "csg1", "csg2", "csg3"},
     Hard = {"quality", "texon", "tex", "aa", "grassmax", "grassmin", "grassmov", "csg0", "csg1", "csg2", "csg3", "sky"},
+    Potato = {"quality", "texon", "tex", "aa", "grassmax", "grassmin", "grassmov", "csg0", "csg1", "csg2", "csg3", "sky"},
+}
+
+-- Ajustes visuais locais: nenhum objeto e destruido, apenas propriedades sao alteradas.
+-- "padrao" indica que a opcao entra automaticamente no perfil Potato.
+local POTATO_OPTIONS = {
+    {id="shadows", label="Remover sombras", detail="Desativa sombras globais e de objetos", padrao=true},
+    {id="postfx", label="Desligar efeitos de tela", detail="Bloom, blur, rays, profundidade", padrao=true},
+    {id="particles", label="Ocultar particulas", detail="Fumaca, brilho, trails e beams", padrao=true},
+    {id="water", label="Agua simplificada", detail="Menos ondas e reflexos", padrao=true},
+    {id="materials", label="Materiais simples", detail="Partes em plastico e sem brilho", padrao=true},
+    {id="decals", label="Ocultar decals e texturas", detail="Pode esconder pistas visuais", padrao=false},
+    {id="lights", label="Desligar fontes de luz", detail="Pode deixar mapas escuros", padrao=false},
 }
 
 local state = {
@@ -79,6 +93,7 @@ local state = {
     results = {}, connections = {}, rows = {}, actions = {}, profileButtons = {},
     Version = VERSION, profile = "Desligado", activeLevel="Hard", fpsCap = nil, originalFpsCap = nil,
     lastMessage = "Iniciando...", gui = nil, open = true, count = 0,
+    potatoOn = {}, potatoSaved = {}, potatoGeneration = {}, potatoRows = {},
 }
 ENV.__B4N_HUB_INSTANCE = state
 
@@ -195,6 +210,13 @@ local function updateIndicators()
     end
     if state.openButton then state.openButton.Text = "b4n\n" .. tostring(n) end
     if state.capLabel then state.capLabel.Text = "CAP: " .. (state.fpsCap and tostring(state.fpsCap) or "padrao") end
+    for _, opt in ipairs(POTATO_OPTIONS) do
+        local row = state.potatoRows[opt.id]
+        if row then
+            row.Text = state.potatoOn[opt.id] and "ON" or "OFF"
+            row.BackgroundColor3 = state.potatoOn[opt.id] and C.primary or C.off
+        end
+    end
 end
 local function releaseTracking(id)
     state.enabled[id] = nil
@@ -254,6 +276,135 @@ local function setOne(id, enable, wantedValue)
     if ok then releaseTracking(id) end
     return ok
 end
+
+-- POTATO VISUAL: salva o valor anterior por objeto/propriedade.
+-- Se outro script alterar a mesma propriedade depois, o b4n nao a restaura.
+local function potatoWrite(id, obj, prop, value)
+    local records = state.potatoSaved[id]
+    if not records then
+        records = setmetatable({}, {__mode="k"})
+        state.potatoSaved[id] = records
+    end
+    local ok, current = pcall(function() return obj[prop] end)
+    if not ok then return end
+    local objRecords = records[obj]
+    local entry = objRecords and objRecords[prop]
+    if entry and current ~= entry.last then
+        -- Mudanca externa: encerra nossa posse deste valor.
+        objRecords[prop] = nil
+        entry = nil
+        if next(objRecords)==nil then records[obj]=nil end
+        objRecords = nil
+        return
+    end
+    if current == value then return end
+    if not objRecords then
+        objRecords = {}
+        records[obj] = objRecords
+    end
+    local done = pcall(function() obj[prop] = value end)
+    if done then
+        if not entry then
+            entry = {original=current, last=value}
+            objRecords[prop] = entry
+        else
+            entry.last = value
+        end
+    end
+end
+
+local function potatoApplyObject(id, obj)
+    if id=="shadows" then
+        if obj==Lighting then potatoWrite(id,obj,"GlobalShadows",false)
+        elseif obj:IsA("BasePart") then potatoWrite(id,obj,"CastShadow",false) end
+    elseif id=="postfx" then
+        if obj:IsA("PostEffect") then potatoWrite(id,obj,"Enabled",false) end
+    elseif id=="particles" then
+        if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+            or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+            potatoWrite(id,obj,"Enabled",false)
+        end
+    elseif id=="water" then
+        if obj==workspace.Terrain then
+            potatoWrite(id,obj,"WaterWaveSize",0)
+            potatoWrite(id,obj,"WaterWaveSpeed",0)
+            potatoWrite(id,obj,"WaterReflectance",0)
+        end
+    elseif id=="materials" then
+        if obj:IsA("BasePart") then
+            potatoWrite(id,obj,"Material",Enum.Material.Plastic)
+            potatoWrite(id,obj,"Reflectance",0)
+        end
+    elseif id=="decals" then
+        if obj:IsA("Decal") or obj:IsA("Texture") then
+            potatoWrite(id,obj,"Transparency",1)
+        end
+    elseif id=="lights" then
+        if obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+            potatoWrite(id,obj,"Enabled",false)
+        end
+    end
+end
+
+local function potatoRestore(id, token)
+    local records = state.potatoSaved[id]
+    if not records then return end
+    local steps = 0
+    for obj, properties in pairs(records) do
+        if state.potatoGeneration[id] ~= token then return end
+        for prop, entry in pairs(properties) do
+            local ok, current = pcall(function() return obj[prop] end)
+            if ok and current == entry.last then
+                pcall(function() obj[prop] = entry.original end)
+            end
+            properties[prop] = nil
+        end
+        records[obj] = nil
+        steps = steps+1
+        if steps%120 == 0 then task.wait() end
+    end
+end
+
+local function potatoSet(id, on)
+    if state.potatoOn[id] == on then return end
+    state.potatoOn[id] = on
+    local generation=(state.potatoGeneration[id] or 0)+1
+    state.potatoGeneration[id]=generation
+    if on then
+        task.spawn(function()
+            -- Inclui propriedades dos servicos e percorre o mapa em lotes.
+            potatoApplyObject(id,Lighting)
+            potatoApplyObject(id,workspace.Terrain)
+            for _, rootObj in ipairs({Lighting, workspace}) do
+                local objects=rootObj:GetDescendants()
+                for n, obj in ipairs(objects) do
+                    if not state.potatoOn[id] or state.potatoGeneration[id]~=generation then return end
+                    potatoApplyObject(id,obj)
+                    if n%120 == 0 then task.wait() end
+                end
+            end
+        end)
+    else
+        task.spawn(function() potatoRestore(id,generation) end)
+    end
+end
+
+-- Novos efeitos criados durante a partida tambem recebem a reducao visual.
+local function potatoNewObject(obj)
+    if not state.Alive then return end
+    for _, opt in ipairs(POTATO_OPTIONS) do
+        if state.potatoOn[opt.id] then potatoApplyObject(opt.id,obj) end
+    end
+end
+cleanupConnection(workspace.DescendantAdded:Connect(potatoNewObject))
+cleanupConnection(Lighting.DescendantAdded:Connect(potatoNewObject))
+
+local function potatoSelectProfile(isPotato)
+    for _, opt in ipairs(POTATO_OPTIONS) do
+        potatoSet(opt.id, isPotato and opt.padrao or false)
+    end
+end
+
 local function applyProfile(profile)
     local wanted = {}
     local entries = PROFILES[profile]
@@ -271,6 +422,7 @@ local function applyProfile(profile)
         end
         if ok then good = good + 1 else bad = bad + 1 end
     end
+    potatoSelectProfile(profile=="Potato")
     state.profile = profile
     updateIndicators()
     updateMessage(string.format("Perfil %s | %d operacoes OK, %d falhas. Pode exigir reinicio.", profile, good, bad))
@@ -339,7 +491,7 @@ end
 local header = make("Frame", { Name="Barra", Size=UDim2.new(1,0,0,62), BackgroundTransparency=1, Active=true }, root)
 local headTitle = label(header, "b4n hub", 22, C.light, true)
 headTitle.Position=UDim2.fromOffset(18,6); headTitle.Size=UDim2.fromOffset(200,30)
-local headSub = label(header, "FPS PROFILES  •  LOW / MEDIUM / HARD", 10, C.muted)
+local headSub = label(header, "FPS PROFILES  •  LOW / MEDIUM / HARD / POTATO", 10, C.muted)
 headSub.Position=UDim2.fromOffset(19,35); headSub.Size=UDim2.new(0.65,0,0,16)
 local xButton = make("TextButton", { Text="×", TextSize=24, TextColor3=C.muted,
     BackgroundColor3=C.card, BorderSizePixel=0, Position=UDim2.new(1,-44,0,13), Size=UDim2.fromOffset(30,30) }, header)
@@ -370,7 +522,7 @@ local function page(name)
     pad(container, 0, 5, 0, 8); vstack(container, 8)
     pages[name]=container
     local b=button(tabs, name, C.card, 32)
-    b.Size=UDim2.new(0.25,-4,0,32); tabButtons[name]=b
+    b.Size=UDim2.new(0.20,-4,0,32); tabButtons[name]=b
     cleanupConnection(b.MouseButton1Click:Connect(function()
         for n, p in pairs(pages) do p.Visible=(name==n) end
         for n, t in pairs(tabButtons) do t.BackgroundColor3=(name==n) and C.primary or C.card end
@@ -379,6 +531,7 @@ local function page(name)
 end
 local home=page("Inicio")
 local visual=page("FastFlags")
+local potatoPage=page("Potato")
 local fpsPage=page("FPS")
 local infoPage=page("Info")
 local function card(parent, height)
@@ -391,7 +544,7 @@ mainStat.Position=UDim2.fromOffset(12,10); mainStat.Size=UDim2.new(1,-24,0,22)
 local mainCount=label(summary, "0 flags ativas", 12, C.muted)
 mainCount.Position=UDim2.fromOffset(12,37); mainCount.Size=UDim2.new(1,-24,0,20)
 state.profileName=mainStat; state.mainCounter=mainCount
-local profileTitle=label(home, "NIVEIS DE OTIMIZACAO (LOW / MEDIUM / HARD)", 11, C.muted, true)
+local profileTitle=label(home, "NIVEIS DE OTIMIZACAO", 11, C.muted, true)
 local function addProfile(name, description, color)
     local frame=card(home, 56)
     local btn=button(frame, name, color, 34)
@@ -406,6 +559,7 @@ end
 addProfile("Low", "Leve: graficos 5, texturas 2", C.off)
 addProfile("Medium", "Medio: graficos 3, texturas 1, LOD", C.off)
 addProfile("Hard", "Maximo: graficos 1, texturas 0, grama 0", C.primary)
+addProfile("Potato", "Hard + efeitos locais reduzidos", C.primary)
 local offBtn=button(home, "DESATIVAR TUDO / RESTAURAR", C.fail, 37)
 cleanupConnection(offBtn.MouseButton1Click:Connect(disableAll))
 
@@ -432,6 +586,43 @@ for _, item in ipairs(FLAG_DATA) do
         updateMessage(item.name .. ": " .. (state.results[id] or "sem resultado"))
     end))
 end
+
+
+-- Controles independentes para as otimizacoes visuais Potato.
+label(potatoPage, "OTIMIZACAO VISUAL LOCAL", 12, C.light, true)
+local potatoInfo=card(potatoPage, 68)
+local potatoInfoText=label(potatoInfo,
+    "POTATO simplifica efeitos no cliente em lotes para evitar travamentos. Desativar restaura o que o b4n alterou.", 11, C.muted)
+potatoInfoText.TextWrapped=true
+potatoInfoText.Position=UDim2.fromOffset(10,6)
+potatoInfoText.Size=UDim2.new(1,-20,1,-12)
+for _, opt in ipairs(POTATO_OPTIONS) do
+    local cardOpt=card(potatoPage,60)
+    local head=label(cardOpt,opt.label,12,C.text,true)
+    head.Position=UDim2.fromOffset(10,5)
+    head.Size=UDim2.new(1,-88,0,23)
+    local description=label(cardOpt,opt.detail,10,C.muted)
+    description.Position=UDim2.fromOffset(10,29)
+    description.Size=UDim2.new(1,-88,0,20)
+    local toggle=button(cardOpt,"OFF",C.off,30)
+    toggle.Size=UDim2.fromOffset(66,30)
+    toggle.Position=UDim2.new(1,-76,0,15)
+    state.potatoRows[opt.id]=toggle
+    local optId=opt.id
+    cleanupConnection(toggle.MouseButton1Click:Connect(function()
+        potatoSet(optId,not state.potatoOn[optId])
+        state.profile="Personalizado"
+        updateIndicators()
+        updateMessage("Visual "..opt.label..": "..(state.potatoOn[optId] and "ON" or "OFF"))
+    end))
+end
+local potatoOff=button(potatoPage,"DESLIGAR EFEITOS POTATO / RESTAURAR",C.fail,36)
+cleanupConnection(potatoOff.MouseButton1Click:Connect(function()
+    potatoSelectProfile(false)
+    state.profile="Personalizado"
+    updateIndicators()
+    updateMessage("Efeitos Potato em restauracao (em lotes).")
+end))
 
 local capCard=card(fpsPage, 66)
 local capTitle=label(capCard, "FPS UNLOCKER", 16, C.light, true)
@@ -469,7 +660,7 @@ local extraLabel=label(extra,
     "• Algumas flags so funcionam antes de iniciar o jogo.\n"..
     "• Outro script pode escrever na mesma flag.\n"..
     "• Desativar restaura apenas valores capturados.\n"..
-    "• Low, Medium e Hard mudam valores das flags.\n" ..
+    "• Low, Medium, Hard e Potato mudam valores.\n" ..
     "• Fechar o painel nao desativa as flags.", 11, C.muted)
 extraLabel.TextWrapped=true; extraLabel.Size=UDim2.new(1,-20,1,-12); extraLabel.Position=UDim2.fromOffset(10,6)
 local destroyBtn=button(infoPage, "ENCERRAR HUB + RESTAURAR", C.fail, 40)
@@ -551,5 +742,5 @@ updateIndicators()
 -- Perfil Hard ao iniciar; ajuste experimental de voxel e renderizador ficam manuais.
 applyProfile("Hard")
 setCap(240)
-updateMessage("HARD aplicado | troque para Low ou Medium na aba Inicio")
+updateMessage("HARD aplicado | Potato na aba Inicio para modo extremo")
 print("[b4n hub] v" .. VERSION .. " carregado. Perfil Hard solicitado; verifique contagem de flags.")
