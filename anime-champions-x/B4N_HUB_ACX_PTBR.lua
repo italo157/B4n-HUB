@@ -772,14 +772,14 @@ local function formatSeconds(sec)
 	return m > 0 and string.format("%dm %02ds", m, s) or string.format("%ds", s)
 end
 
-local function getWorldChoices()
+function state._fn_getWorldChoices()
 	local opts = { {label="Current World",value="Current"}, {label="All Worlds",value="All"} }
 	local maps = workspace:FindFirstChild("Maps")
 	if maps then for _, m in ipairs(maps:GetChildren()) do table.insert(opts, {label=m.Name,value=m.Name}) end end
 	return opts
 end
 
-local function getRarityChoices()
+function state._fn_getRarityChoices()
 	local order = (RarityConfig and RarityConfig.ORDER) or { "Common","Rare","Epic","Legendary","Mythic","Secret" }
 	local out = {}
 	for _, r in ipairs(order) do
@@ -789,7 +789,7 @@ local function getRarityChoices()
 	return out
 end
 
-local function getBannerChoices()
+function state._fn_getBannerChoices()
 	local ids = (BannerRules and BannerRules.orderedIds and BannerRules.orderedIds())
 	local out = {}
 	if type(ids) == "table" and #ids > 0 then
@@ -806,7 +806,7 @@ local function getBannerChoices()
 	return out
 end
 
-local function getTraitChoices()
+function state._fn_getTraitChoices()
 	local out = {}
 	for _, id in ipairs((TraitDefs and TraitDefs.ids and TraitDefs.ids()) or {}) do
 		local def = TraitDefs.get and TraitDefs.get(id)
@@ -819,7 +819,7 @@ local function getTraitChoices()
 	return out
 end
 
-local function getAbilitySlotChoices()
+function state._fn_getAbilitySlotChoices()
 	local out, snap = {}, getDataSnapshot()
 	local eq = snap and snap.EquippedChampions or {}
 	local champs = snap and snap.Champions or {}
@@ -962,10 +962,10 @@ do
 						moveToCFrame(hrp, CFrame.lookAt(gHrp.Position + Vector3.new(0, 0, state.offsetZ or 6), gHrp.Position), false)
 					else
 						cancelActiveTween()
-						engageEnemyModel(giftModel, gHrp)
+						state._fn_engageEnemyModel(giftModel, gHrp)
 						if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then
 							state.lastAbilityTime = os.clock()
-							useChampionAbilities()
+							state._fn_useChampionAbilities()
 						end
 					end
 					task.wait(0.25)
@@ -1007,7 +1007,7 @@ local function openEligibleChests(worldFilter, allowKeyChests, statusLabel)
 end
 
 -- Champions, Summon, Traits, Units
-local function getChampionInfo(champId)
+function state._fn_getChampionInfo(champId)
 	if CharacterDefs and CharacterDefs.get then
 		local ok, def = pcall(CharacterDefs.get, champId)
 		if ok and def then return def.displayName or champId, def.rarity or "Common" end
@@ -1015,58 +1015,58 @@ local function getChampionInfo(champId)
 	return tostring(champId), "Common"
 end
 
-local function getEquippedSet(snap)
+function state._fn_getEquippedSet(snap)
 	local s = {}
 	for _, uid in pairs((snap and snap.EquippedChampions) or {}) do s[uid] = true end
 	return s
 end
 
-local function getChampTrait(ch, slot)
+function state._fn_getChampTrait(ch, slot)
 	local traits = ch and ch.traits
 	if type(traits) ~= "table" then return nil end
 	return traits[tostring(slot)] or traits[slot]
 end
 
-local function getChampionChoices()
+function state._fn_getChampionChoices()
 	local snap = getDataSnapshot()
 	if not snap or not snap.Champions then return {} end
-	local eq, out = getEquippedSet(snap), {}
+	local eq, out = state._fn_getEquippedSet(snap), {}
 	for uid, ch in pairs(snap.Champions) do
-		local nm, rar = getChampionInfo(ch.id)
+		local nm, rar = state._fn_getChampionInfo(ch.id)
 		local lvl = (LevelConfig and LevelConfig.resolve) and LevelConfig.resolve(ch).level or 1
 		local tags = {}
 		if eq[uid] then table.insert(tags, "EQ") end
 		if ch.locked then table.insert(tags, "LOCK") end
 		if ch.shiny then table.insert(tags, "SHINY") end
 		local tStr = #tags > 0 and (" [" .. table.concat(tags, ",") .. "]") or ""
-		table.insert(out, { label = string.format("%s Lv.%d %d* (%s)%s [%s/%s]", nm, lvl, ch.stars or 0, rar, tStr, tostring(getChampTrait(ch, 1) or "-"), tostring(getChampTrait(ch, 2) or "-")), value = uid, level = lvl })
+		table.insert(out, { label = string.format("%s Lv.%d %d* (%s)%s [%s/%s]", nm, lvl, ch.stars or 0, rar, tStr, tostring(state._fn_getChampTrait(ch, 1) or "-"), tostring(state._fn_getChampTrait(ch, 2) or "-")), value = uid, level = lvl })
 	end
 	table.sort(out, function(a, b) if a.level ~= b.level then return a.level > b.level end return a.label < b.label end)
 	return out
 end
 
-local function getSelectedChampionLabel(uid)
+function state._fn_getSelectedChampionLabel(uid)
 	if not uid then return "Select Champion" end
 	local snap = getDataSnapshot()
 	local ch = snap and snap.Champions and snap.Champions[uid]
 	if not ch then return "Select Champion" end
-	local nm, rar = getChampionInfo(ch.id)
+	local nm, rar = state._fn_getChampionInfo(ch.id)
 	local lvl = (LevelConfig and LevelConfig.resolve) and LevelConfig.resolve(ch).level or 1
 	return string.format("%s Lv.%d (%s)", nm, lvl, rar)
 end
 
-local function getBannerPoolChoices()
+function state._fn_getBannerPoolChoices()
 	local out = {}
 	if BannerRules and BannerRules.poolIds then
 		local ok, pool = pcall(BannerRules.poolIds, state.summonBanner)
 		if ok and type(pool) == "table" then
-			for _, cid in ipairs(pool) do local n, r = getChampionInfo(cid) table.insert(out, { label = string.format("%s [%s]", n, r), value = cid }) end
+			for _, cid in ipairs(pool) do local n, r = state._fn_getChampionInfo(cid) table.insert(out, { label = string.format("%s [%s]", n, r), value = cid }) end
 		end
 	end
 	return out
 end
 
-local function getFruitChoices()
+function state._fn_getFruitChoices()
 	local out = { { label = "Auto (Best Available)", value = "auto" } }
 	if ItemDefs and ItemDefs.ids then
 		for _, id in ipairs(ItemDefs.ids()) do
@@ -1079,13 +1079,13 @@ local function getFruitChoices()
 	return out
 end
 
-local function lockHighRarityAndShiny()
+function state._fn_lockHighRarityAndShiny()
 	local snap = getDataSnapshot()
 	if not snap or not snap.Champions then return 0 end
 	local locks, cnt = {}, 0
 	for uid, ch in pairs(snap.Champions) do
 		if not ch.locked then
-			local _, rar = getChampionInfo(ch.id)
+			local _, rar = state._fn_getChampionInfo(ch.id)
 			if ch.shiny == true or rar == "Mythic" or rar == "Secret" then locks[uid] = true cnt = cnt + 1 end
 		end
 	end
@@ -1096,13 +1096,13 @@ local function lockHighRarityAndShiny()
 	return cnt
 end
 
-local function dismantleByRarity(raritySet, shinyGuard, statusLabel)
+function state._fn_dismantleByRarity(raritySet, shinyGuard, statusLabel)
 	local snap = getDataSnapshot()
 	if not snap or not snap.Champions then return 0 end
-	local eq, uids = getEquippedSet(snap), {}
+	local eq, uids = state._fn_getEquippedSet(snap), {}
 	for uid, ch in pairs(snap.Champions) do
 		if not ch.locked and not eq[uid] and not (shinyGuard and ch.shiny == true) then
-			local _, rar = getChampionInfo(ch.id)
+			local _, rar = state._fn_getChampionInfo(ch.id)
 			if raritySet[rar] then table.insert(uids, uid) end
 		end
 	end
@@ -1116,12 +1116,12 @@ local function dismantleByRarity(raritySet, shinyGuard, statusLabel)
 	return 0
 end
 
-local function bulkLockByRarity(raritySet, lockState, statusLabel)
+function state._fn_bulkLockByRarity(raritySet, lockState, statusLabel)
 	local snap = getDataSnapshot()
 	if not snap or not snap.Champions then return 0 end
 	local locks, cnt = {}, 0
 	for uid, ch in pairs(snap.Champions) do
-		local _, rar = getChampionInfo(ch.id)
+		local _, rar = state._fn_getChampionInfo(ch.id)
 		if raritySet[rar] and (ch.locked == true) ~= lockState then locks[uid] = lockState cnt = cnt + 1 end
 	end
 	if cnt > 0 then
@@ -1134,7 +1134,7 @@ local function bulkLockByRarity(raritySet, lockState, statusLabel)
 	return cnt
 end
 
-local function equipBestBaseStatsAction(statusLabel, silent)
+function state._fn_equipBestBaseStatsAction(statusLabel, silent)
 	local snap = getDataSnapshot()
 	if not snap or not snap.Champions or not ChampionRanking or not EquipSlotsConfig then return end
 	local baseChamps = {}
@@ -1154,13 +1154,13 @@ local function equipBestBaseStatsAction(statusLabel, silent)
 		rem:FireServer(best)
 		if statusLabel then
 			local names = {}
-			for _, u in ipairs(best) do local c = snap.Champions[u] if c then table.insert(names, (getChampionInfo(c.id))) end end
+			for _, u in ipairs(best) do local c = snap.Champions[u] if c then table.insert(names, (state._fn_getChampionInfo(c.id))) end end
 			statusLabel.Text = "  Base Best (" .. #best .. "): " .. table.concat(names, ", ")
 		end
 	end
 end
 
-local function dismissBannerCutsceneOverlay()
+function state._fn_dismissBannerCutsceneOverlay()
 	for _, gui in ipairs(PlayerGui:GetChildren()) do
 		if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= EXISTING_GUI_NAME then
 			local gL = gui.Name:lower()
@@ -1187,7 +1187,7 @@ local function dismissBannerCutsceneOverlay()
 	end
 end
 
-local function runOneSummon(statusLabel)
+function state._fn_runOneSummon(statusLabel)
 	local pullRemote = ReplicatedStorage:FindFirstChild("Network") and ReplicatedStorage.Network:FindFirstChild("PullFromBanner")
 	if not pullRemote then return end
 	local pullCount = tonumber(state.summonCount) or 10
@@ -1222,13 +1222,13 @@ local function runOneSummon(statusLabel)
 	local pulls = (#res > 0 and res) or res.champions or res.pulls or res.results or res.pulled or {}
 	local okPull = res.success or (type(pulls) == "table" and #pulls > 0)
 	if not okPull then if statusLabel then statusLabel.Text = "  Summon: " .. tostring(res.reason or res.error or "stopped") end state.autoSummon = false return end
-	if state.skipAnimation then dismissBannerCutsceneOverlay() end
+	if state.skipAnimation then state._fn_dismissBannerCutsceneOverlay() end
 	local stopHit, pulled = nil, 0
 	for _, entry in ipairs(pulls) do
 		pulled = pulled + 1
 		local cid = type(entry) == "table" and (entry.id or (type(entry.championData) == "table" and entry.championData.id) or entry.championId or entry.characterId) or entry
 		if type(cid) == "string" and state.stopSummonTargets[cid] then
-			stopHit = getChampionInfo(cid)
+			stopHit = state._fn_getChampionInfo(cid)
 		end
 	end
 	if not stopHit and next(state.stopSummonTargets) ~= nil then
@@ -1236,21 +1236,21 @@ local function runOneSummon(statusLabel)
 		if afterSnap and type(afterSnap.Champions) == "table" then
 			for uid, ch in pairs(afterSnap.Champions) do
 				if not beforeUids[uid] and type(ch) == "table" and type(ch.id) == "string" and state.stopSummonTargets[ch.id] then
-					stopHit = getChampionInfo(ch.id)
+					stopHit = state._fn_getChampionInfo(ch.id)
 					break
 				end
 			end
 		end
 	end
 	if stopHit then state.autoSummon = false saveConfig() end
-	if state.autoLockHigh then lockHighRarityAndShiny() end
-	if state.autoEquipBestBase then equipBestBaseStatsAction(statusLabel, true) end
-	if state.autoDismantle and next(state.dismantleRarities) ~= nil then dismantleByRarity(state.dismantleRarities, true, nil) end
+	if state.autoLockHigh then state._fn_lockHighRarityAndShiny() end
+	if state.autoEquipBestBase then state._fn_equipBestBaseStatsAction(statusLabel, true) end
+	if state.autoDismantle and next(state.dismantleRarities) ~= nil then state._fn_dismantleByRarity(state.dismantleRarities, true, nil) end
 	if stopHit then state.autoSummon = false if statusLabel then statusLabel.Text = "  Summon: Got target " .. stopHit .. "!" end
 	elseif statusLabel then statusLabel.Text = string.format("  Summoned %dx (%d new)", state.summonCount, pulled) end
 end
 
-local function runTraitRerollStep(statusLabel)
+function state._fn_runTraitRerollStep(statusLabel)
 	local uid = state.traitUnitUid
 	if not uid then if statusLabel then statusLabel.Text = "  Traits: Select a champion first" end state.autoTraitReroll = false return end
 	if next(state.targetTraits) == nil then if statusLabel then statusLabel.Text = "  Traits: Select target traits" end state.autoTraitReroll = false return end
@@ -1265,7 +1265,7 @@ local function runTraitRerollStep(statusLabel)
 	end
 	local traits = ch.traits or {}
 	local function kept(s)
-		local tr = getChampTrait(ch, s)
+		local tr = state._fn_getChampTrait(ch, s)
 		if tr and state.targetTraits[tr] then return true end
 		if tr and state.traitSafetyGuard and TraitDefs and TraitDefs.get then
 			local def = TraitDefs.get(tr)
@@ -1275,7 +1275,7 @@ local function runTraitRerollStep(statusLabel)
 	end
 	local slotToRoll
 	if state.traitSlot == 1 or state.traitSlot == 2 then
-		if kept(state.traitSlot) then if statusLabel then statusLabel.Text = string.format("  Traits: Slot %d kept (%s)", state.traitSlot, tostring(getChampTrait(ch, state.traitSlot))) end state.autoTraitReroll = false return end
+		if kept(state.traitSlot) then if statusLabel then statusLabel.Text = string.format("  Traits: Slot %d kept (%s)", state.traitSlot, tostring(state._fn_getChampTrait(ch, state.traitSlot))) end state.autoTraitReroll = false return end
 		slotToRoll = state.traitSlot
 	else
 		if not kept(1) then slotToRoll = 1 elseif not kept(2) then slotToRoll = 2
@@ -1295,14 +1295,14 @@ local function runTraitRerollStep(statusLabel)
 end
 
 local STAT_GRADE_RANK = { F=1, D=2, C=3, B=4, A=5, S=6, SS=7, SSS=8 }
-local function getChampStatGrades(ch)
+function state._fn_getChampStatGrades(ch)
 	local sr = ch and ch.stat_rolls
 	if type(sr) ~= "table" then return "-", "-", "-" end
 	local function g(k) return (type(sr[k]) == "table" and sr[k].grade) or "-" end
 	return tostring(g("strength")), tostring(g("spirit")), tostring(g("vitality"))
 end
 
-local function runStatRerollStep(statusLabel)
+function state._fn_runStatRerollStep(statusLabel)
 	local uid = state.unitSelectedUid
 	if not uid then if statusLabel then statusLabel.Text = "  Stats: Select a champion in Units" end state.autoStatReroll = false return end
 	local snap = getDataSnapshot()
@@ -1341,7 +1341,7 @@ local function runStatRerollStep(statusLabel)
 	if not rem then return end
 	local ok, res = pcall(function() return rem:InvokeServer(uid, locksArr) end)
 	if ok and type(res) == "table" and res.success ~= false then
-		local g1, g2, g3 = getChampStatGrades(getDataSnapshot() and getDataSnapshot().Champions[uid] or ch)
+		local g1, g2, g3 = state._fn_getChampStatGrades(getDataSnapshot() and getDataSnapshot().Champions[uid] or ch)
 		if statusLabel then statusLabel.Text = string.format("  Stats -> STR:%s SPI:%s VIT:%s (%d left)", g1, g2, g3, rerolls - 1) end
 	else
 		state.autoStatReroll = false
@@ -1349,7 +1349,7 @@ local function runStatRerollStep(statusLabel)
 	end
 end
 
-local function feedChampionAction(toCap, statusLabel)
+function state._fn_feedChampionAction(toCap, statusLabel)
 	local uid = state.unitSelectedUid
 	if not uid then if statusLabel then statusLabel.Text = "  Units: Select a champion first" end return end
 	local snap = getDataSnapshot()
@@ -1357,7 +1357,7 @@ local function feedChampionAction(toCap, statusLabel)
 	if not ch then return end
 	local items, fruitOrder = snap.Items or {}, {}
 	if state.unitFeedFruit == "auto" then
-		for _, c in ipairs(getFruitChoices()) do
+		for _, c in ipairs(state._fn_getFruitChoices()) do
 			if c.value ~= "auto" and (items[c.value] or 0) > 0 then
 				local fDef = ItemDefs.getFood(c.value)
 				table.insert(fruitOrder, { id = c.value, xp = (fDef and fDef.xp) or 1, count = items[c.value] })
@@ -1390,13 +1390,13 @@ local function feedChampionAction(toCap, statusLabel)
 	if statusLabel then statusLabel.Text = (ok and res and res.success) and "  Units: Fed to cap!" or ("  Feed cap: " .. tostring(res and res.reason or "failed")) end
 end
 
-local function autoFillAscendAction(statusLabel)
+function state._fn_autoFillAscendAction(statusLabel)
 	local uid = state.unitSelectedUid
 	if not uid then return end
 	local snap = getDataSnapshot()
 	local target = snap and snap.Champions and snap.Champions[uid]
 	if not target then return end
-	local eq, mats = getEquippedSet(snap), {}
+	local eq, mats = state._fn_getEquippedSet(snap), {}
 	for mUid, ch in pairs(snap.Champions) do
 		if mUid ~= uid and not ch.locked and not eq[mUid] and not (state.unitShinyGuard and ch.shiny) and ch.id == target.id then table.insert(mats, mUid) end
 	end
@@ -1408,7 +1408,7 @@ local function autoFillAscendAction(statusLabel)
 	end
 end
 
-local function evolveChampionAction(statusLabel)
+function state._fn_evolveChampionAction(statusLabel)
 	local uid = state.unitSelectedUid
 	if not uid then return end
 	local rem = ReplicatedStorage:FindFirstChild("Network") and ReplicatedStorage.Network:FindFirstChild("EvolveChampion")
@@ -1963,7 +1963,7 @@ function state.giftRestoreCombat()
     return true
 end
 -- Instant Teleports (Worlds, Hub Warps, NPCs, Boss Gates, Banners, Merchants, Machines)
-local function getTeleportDestinations(category)
+function state._fn_getTeleportDestinations(category)
 	local out = {}
 	if category == "Worlds" then
 		local worlds = (OverworldMode and OverworldMode.getReleasedWorlds and OverworldMode.getReleasedWorlds()) or {}
@@ -2027,7 +2027,7 @@ local function getTeleportDestinations(category)
 	return out
 end
 
-local function executeTeleport(entry, statusLabel)
+function state._fn_executeTeleport(entry, statusLabel)
 	if not entry then if statusLabel then statusLabel.Text = "  Teleport: Select a destination" end return end
 	local net = ReplicatedStorage:FindFirstChild("Network")
 	if entry.kind == "world" then
@@ -2055,11 +2055,11 @@ local function executeTeleport(entry, statusLabel)
 end
 
 -- Auto Buy Merchants (3 active merchants: GoldMerchant, RaidMerchant, TowerMerchant)
-local function getActiveMerchantSet()
+function state._fn_getActiveMerchantSet()
 	return { GoldMerchant = true, RaidMerchant = true, TowerMerchant = true, CandyCaneMerchant = true, DefenseMerchant = true, ShardMerchant = true }
 end
 
-local function getOfferPurchaseCap(mId, off, snap, weekNum)
+function state._fn_getOfferPurchaseCap(mId, off, snap, weekNum)
 	local pack = (MerchantCatalog and MerchantCatalog.getPackSize and MerchantCatalog.getPackSize(off)) or (off.packSize or 1)
 	local cap = (MerchantCatalog and MerchantCatalog.maxQuantity) or 99
 	if MerchantCatalog and MerchantCatalog.getMaxPurchaseQuantity then
@@ -2076,10 +2076,10 @@ local function getOfferPurchaseCap(mId, off, snap, weekNum)
 	return math.max(0, cap), pack
 end
 
-local function getMerchantItemChoices()
+function state._fn_getMerchantItemChoices()
 	local seen, out = {}, {}
 	if not MerchantCatalog or not MerchantCatalog.getAll then return out end
-	local activeSet = getActiveMerchantSet()
+	local activeSet = state._fn_getActiveMerchantSet()
 	local hasSelected = false
 	for mId, on in pairs(state.selectedMerchants) do
 		if on and activeSet[mId] then hasSelected = true break end
@@ -2096,7 +2096,7 @@ local function getMerchantItemChoices()
 				if off.itemId and not seen[off.itemId] then
 					seen[off.itemId] = true
 					local d = ItemDefs and ItemDefs.get and ItemDefs.get(off.itemId)
-					local cap, pack = getOfferPurchaseCap(mId, off, snap, weekNum)
+					local cap, pack = state._fn_getOfferPurchaseCap(mId, off, snap, weekNum)
 					local price = (MerchantCatalog.getTotalPrice and MerchantCatalog.getTotalPrice(off, pack)) or (off.price or 0)
 					local maxPerBuy = (cap > 0) and cap or ((MerchantCatalog.maxQuantity) or 99)
 					table.insert(out, {
@@ -2114,7 +2114,7 @@ end
 
 function state.pruneMerchantItemsForSelected()
 	local valid = {}
-	for _, it in ipairs(getMerchantItemChoices()) do valid[it.value] = true end
+	for _, it in ipairs(state._fn_getMerchantItemChoices()) do valid[it.value] = true end
 	for itemId in pairs(state.selectedMerchantItems) do
 		if not valid[itemId] then state.selectedMerchantItems[itemId] = nil end
 	end
@@ -2123,7 +2123,7 @@ end
 function state.getMerchantCostSummary()
 	local snap = getDataSnapshot()
 	local it = (snap and snap.Items) or {}
-	local activeSet = getActiveMerchantSet()
+	local activeSet = state._fn_getActiveMerchantSet()
 	local curNames = { gold = "Gold", raid_medal = "Raid Medals", tower_coin = "Tower Coins", candy_cane = "Candy Canes", defense_crystals = "Defense Crystals", comet_shard = "Comet Shards" }
 	local header = string.format("Gold: %d | Medals: %d | Tower: %d | Candy: %d", it.gold or 0, it.raid_medal or 0, it.tower_coin or 0, it.candy_cane or 0)
 	local hasM = false
@@ -2143,7 +2143,7 @@ function state.getMerchantCostSummary()
 			local cName = curNames[m.currencyId] or tostring(m.currencyId or "")
 			for _, off in ipairs(m.offers or {}) do
 				if not hasI or state.selectedMerchantItems[off.itemId] then
-					local cap, pack = getOfferPurchaseCap(mId, off, snap, weekNum)
+					local cap, pack = state._fn_getOfferPurchaseCap(mId, off, snap, weekNum)
 					local reqQty = math.clamp(math.floor(tonumber(state.merchantItemQtys and state.merchantItemQtys[off.itemId]) or 0), 0, math.max(cap, 1))
 					local price = (MerchantCatalog.getTotalPrice and MerchantCatalog.getTotalPrice(off, pack)) or (off.price or 0)
 					if price > 0 and cap >= pack then
@@ -2168,12 +2168,12 @@ function state.getMerchantCostSummary()
 	return header .. "\nTotal Cost: " .. table.concat(totParts, " + ") .. "\n" .. table.concat(lines, "\n")
 end
 
-local function runAutoBuyMerchants(statusLabel, manual)
+function state._fn_runAutoBuyMerchants(statusLabel, manual)
 	if not MerchantCatalog or not MerchantCatalog.getAll then return 0 end
 	local buyRemote = ReplicatedStorage:FindFirstChild("Network") and ReplicatedStorage.Network:FindFirstChild("PurchaseMerchantOffer")
 	local snap = getDataSnapshot()
 	if not buyRemote or not snap then return 0 end
-	local activeSet = getActiveMerchantSet()
+	local activeSet = state._fn_getActiveMerchantSet()
 	local hasM, hasI = false, next(state.selectedMerchantItems) ~= nil
 	for mId, on in pairs(state.selectedMerchants) do
 		if on and activeSet[mId] then hasM = true break end
@@ -2190,7 +2190,7 @@ local function runAutoBuyMerchants(statusLabel, manual)
 			local bal = (snap.Items and snap.Items[m.currencyId]) or 0
 			for idx, off in ipairs(m.offers or {}) do
 				if (not hasI or state.selectedMerchantItems[off.itemId]) and MerchantCatalog.isOfferUnlocked(off, snap.ClearedBosses or {}) then
-					local cap, pack = getOfferPurchaseCap(mId, off, snap, weekNum)
+					local cap, pack = state._fn_getOfferPurchaseCap(mId, off, snap, weekNum)
 					local reqQty = math.clamp(math.floor(tonumber(state.merchantItemQtys and state.merchantItemQtys[off.itemId]) or 0), 0, math.max(cap, 1))
 					local price = (MerchantCatalog.getTotalPrice and MerchantCatalog.getTotalPrice(off, pack)) or (off.price or 999999)
 					if price > 0 and bal >= price and cap >= pack then
@@ -2213,7 +2213,7 @@ local function runAutoBuyMerchants(statusLabel, manual)
 end
 
 -- Auto Claim Rewards & Batch Code Redeemer
-local function runAutoClaimRewards(statusLabel, manual)
+function state._fn_runAutoClaimRewards(statusLabel, manual)
 	local net, snap = ReplicatedStorage:FindFirstChild("Network"), getDataSnapshot()
 	if not net or not snap then return 0 end
 	local claimed, src = 0, state.rewardSources
@@ -2254,7 +2254,7 @@ local function runAutoClaimRewards(statusLabel, manual)
 	return claimed
 end
 
-local function redeemCodesBatch(rawText, statusLabel, resultLbl)
+function state._fn_redeemCodesBatch(rawText, statusLabel, resultLbl)
 	if not rawText or rawText == "" then if resultLbl then resultLbl.Text = "Enter codes first" end return end
 	local r = ReplicatedStorage:FindFirstChild("Network") and ReplicatedStorage.Network:FindFirstChild("RedeemCode")
 	if not r then if resultLbl then resultLbl.Text = "RedeemCode remote missing" end return end
@@ -2273,7 +2273,7 @@ end
 -- Quests & Combat Logic
 local STOP_WORDS = { defeat=true, kill=true, slay=true, collect=true, gather=true, from=true, an=true, a=true, the=true, of=true, ["in"]=true, gems=true, coins=true, drops=true, enemies=true, mobs=true, find=true, repair=true, talk=true, speak=true, meet=true, visit=true, complete=true, clear=true, stage=true, boss=true, turn=true, claim=true, ["return"]=true, orders=true, notes=true }
 
-local function extractKeywords(text)
+function state._fn_extractKeywords(text)
 	local kws = {}
 	local cl = text:lower():gsub("<[^>]+>", " "):gsub("%d+/%d+", " "):gsub("[^%a%d%s]", " ")
 	for w in cl:gmatch("%S+") do
@@ -2285,7 +2285,7 @@ local function extractKeywords(text)
 	return kws
 end
 
-local function classifyObjective(text)
+function state._fn_classifyObjective(text)
 	local cur, req = text:match("(%d+)%s*/%s*(%d+)")
 	local l = text:lower()
 	if (cur and req and tonumber(cur) >= tonumber(req)) or l:find("turn in") or l:find("claim") or l:find("completed") or l:find("ready") then return "turn_in" end
@@ -2299,7 +2299,7 @@ local function classifyObjective(text)
 	return "combat"
 end
 
-local function isQuestAllowedByFilter(qId)
+function state._fn_isQuestAllowedByFilter(qId)
 	if next(state.selectedQuestlines) == nil then return true end
 	local allowedNpcs, allowedMaps = {}, {}
 	local maps = workspace:FindFirstChild("Maps")
@@ -2344,14 +2344,14 @@ local function isQuestAllowedByFilter(qId)
 	return false
 end
 
-local function parseQuestObjectives()
+function state._fn_parseQuestObjectives()
 	local list, allKws = {}, {}
 	local snap = getDataSnapshot()
 	local targetWorld = resolveWorldName(state.questMap)
 	if snap and snap.QuestProgress and QuestsConfig and QuestsConfig.getQuest and QuestLogic then
 		local ctx = QuestLogic.contextOf and QuestLogic.contextOf(snap)
 		for qId in pairs(snap.QuestProgress) do
-			if not isQuestAllowedByFilter(qId) then continue end
+			if not state._fn_isQuestAllowedByFilter(qId) then continue end
 			local isDaily = ((QuestsConfig.isDailyId and QuestsConfig.isDailyId(qId)) or tostring(qId):lower():find("daily")) ~= nil
 			if isDaily and not state.includeDailyQuests then continue end
 			local isWeekly = ((QuestsConfig.isWeeklyId and QuestsConfig.isWeeklyId(qId)) or tostring(qId):lower():find("weekly")) ~= nil
@@ -2361,7 +2361,7 @@ local function parseQuestObjectives()
 			local st = ctx and QuestLogic.getQuestState and QuestLogic.getQuestState(qId, ctx)
 			if st == "ready" or st == "ready_to_claim" or st == "complete" or st == "claimable" then
 				local okQ, qDef = pcall(QuestsConfig.getQuest, qId)
-				local kws = extractKeywords(qDef and qDef.displayName or qId)
+				local kws = state._fn_extractKeywords(qDef and qDef.displayName or qId)
 				table.insert(list, { questId = qId, isDaily = isDaily, heading = (qDef and qDef.displayName) or qId, headingKeywords = kws, text = "Turn in " .. qId, kind = "turn_in", keywords = kws })
 			elseif st == "in_progress" or not st then
 				local okQ, qDef = pcall(QuestsConfig.getQuest, qId)
@@ -2380,15 +2380,15 @@ local function parseQuestObjectives()
 							kws[fl] = true
 							local stripped = fl:gsub("^[^_]+_", "")
 							if stripped ~= "" and stripped ~= fl then kws[stripped] = true end
-							for kw in pairs(extractKeywords(fl:gsub("_", " "))) do kws[kw] = true end
+							for kw in pairs(state._fn_extractKeywords(fl:gsub("_", " "))) do kws[kw] = true end
 						end
 						if type(ob.questItemIds) == "table" then for _, qi in ipairs(ob.questItemIds) do kws[tostring(qi):lower()] = true end end
-						if ob.goal then for kw in pairs(extractKeywords(ob.goal)) do kws[kw] = true end end
-						if next(kws) == nil and qDef.displayName then kws = extractKeywords(qDef.displayName) end
+						if ob.goal then for kw in pairs(state._fn_extractKeywords(ob.goal)) do kws[kw] = true end end
+						if next(kws) == nil and qDef.displayName then kws = state._fn_extractKeywords(qDef.displayName) end
 						for kw in pairs(kws) do allKws[kw] = true end
 						table.insert(list, {
 							questId = qId, isDaily = isDaily, heading = qDef.displayName or qId,
-							headingKeywords = extractKeywords(qDef.displayName or ""), text = ob.goal or qDef.displayName or qId,
+							headingKeywords = state._fn_extractKeywords(qDef.displayName or ""), text = ob.goal or qDef.displayName or qId,
 							kind = mappedKind, keywords = kws, rawObjective = ob, worldId = qWorld,
 							anyWorldMob = (k == "kill" and ob.enemyId == nil),
 						})
@@ -2404,7 +2404,7 @@ local function parseQuestObjectives()
 	for _, row in ipairs(rows:GetChildren()) do
 		if row:IsA("GuiObject") and row.Visible then
 			local qId = row.Name
-			if not isQuestAllowedByFilter(qId) then continue end
+			if not state._fn_isQuestAllowedByFilter(qId) then continue end
 			local isDaily = ((QuestsConfig and QuestsConfig.isDailyId and QuestsConfig.isDailyId(qId)) or qId:lower():find("daily")) ~= nil
 			if isDaily and not state.includeDailyQuests then continue end
 			local heading, lines = "", row:FindFirstChild("Lines")
@@ -2415,9 +2415,9 @@ local function parseQuestObjectives()
 				if desc:IsA("TextLabel") and desc.Name == "Text" and desc.Parent and desc.Parent.Name == "Line" and desc.Text ~= "" then
 					local cleanText = desc.Text:gsub("<[^>]+>", "")
 					local lBtn = desc.Parent:FindFirstChild("Action") and desc.Parent.Action:FindFirstChild("Button")
-					local kws = extractKeywords(cleanText)
+					local kws = state._fn_extractKeywords(cleanText)
 					for k in pairs(kws) do allKws[k] = true end
-					table.insert(list, { questId=qId, isDaily=isDaily, heading=heading, headingKeywords=extractKeywords(heading), text=cleanText, kind=classifyObjective(cleanText), keywords=kws, actionBtn=lBtn or aBtn })
+					table.insert(list, { questId=qId, isDaily=isDaily, heading=heading, headingKeywords=state._fn_extractKeywords(heading), text=cleanText, kind=state._fn_classifyObjective(cleanText), keywords=kws, actionBtn=lBtn or aBtn })
 				end
 			end
 		end
@@ -2425,7 +2425,7 @@ local function parseQuestObjectives()
 	return list, allKws
 end
 
-local function autoClaimFinishedQuestsAction()
+function state._fn_autoClaimFinishedQuestsAction()
 	local snap, net = getDataSnapshot(), ReplicatedStorage:FindFirstChild("Network")
 	local claimRemote = net and net:FindFirstChild("ClaimQuest")
 	if not snap or not QuestLogic or not QuestsConfig or not claimRemote then return 0 end
@@ -2444,7 +2444,7 @@ local function autoClaimFinishedQuestsAction()
 	return claimed
 end
 
-local function scanQuestItemChoices()
+function state._fn_scanQuestItemChoices()
 	local out, seen = {}, {}
 	local function add(qi)
 		if seen[qi] then return end seen[qi] = true
@@ -2460,13 +2460,13 @@ local function scanQuestItemChoices()
 	return out
 end
 
-local function getMatchScore(name, keywords)
+function state._fn_getMatchScore(name, keywords)
 	local l, sc = name:lower(), 0
 	for kw in pairs(keywords) do if l:find(kw, 1, true) then sc = sc + 1 end end
 	return sc
 end
 
-local function findMatchingSpawnCampPositions(keywords, worldName)
+function state._fn_findMatchingSpawnCampPositions(keywords, worldName)
 	local maps = workspace:FindFirstChild("Maps")
 	if not maps then return {} end
 	local matches = {}
@@ -2477,7 +2477,7 @@ local function findMatchingSpawnCampPositions(keywords, worldName)
 				local mw = mm.Name:lower()
 				for _, cp in ipairs(ef:GetChildren()) do
 					if cp:IsA("BasePart") then
-						local cs = getMatchScore((cp.Name .. " " .. tostring(cp:GetAttribute("CampId") or "")):lower(), keywords)
+						local cs = state._fn_getMatchScore((cp.Name .. " " .. tostring(cp:GetAttribute("CampId") or "")):lower(), keywords)
 						if cs > 0 then table.insert(matches, { position=cp.Position, campName=cp.Name, score=cs + (keywords[mw] and 1 or 0) }) end
 					end
 				end
@@ -2488,7 +2488,7 @@ local function findMatchingSpawnCampPositions(keywords, worldName)
 	return matches
 end
 
-local function collectEnemyModels()
+function state._fn_collectEnemyModels()
 	local seen, out = {}, {}
 	local hostiles, _, _, sealedHostiles = scanEcsUnits()
 	for mdl in pairs(hostiles) do
@@ -2504,11 +2504,11 @@ local function collectEnemyModels()
 	return out
 end
 
-local function scanEnemyChoices()
+function state._fn_scanEnemyChoices()
 	local _, _, hrp = getCharacterParts()
 	local origin, maxR, wn = hrp and hrp.Position, state.maxRange, resolveWorldName(state.farmWorld)
 	local counts = {}
-	for _, ch in ipairs(collectEnemyModels()) do
+	for _, ch in ipairs(state._fn_collectEnemyModels()) do
 		if isModelInWorld(ch, wn) then
 			local tHRP = ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart
 			if not origin or maxR == 0 or (tHRP and (tHRP.Position - origin).Magnitude <= maxR) then
@@ -2536,7 +2536,7 @@ function state.updateSpiritUserRespawnFromMarkers()
 	end
 end
 
-local function getLiveBossCampWorld()
+function state._fn_getLiveBossCampWorld()
 	local maps = workspace:FindFirstChild("Maps")
 	for _, m in ipairs(CollectionService:GetTagged("OverworldCampMarker")) do
 		local campId = m:GetAttribute("CampId")
@@ -2553,8 +2553,8 @@ local function getLiveBossCampWorld()
 	return nil
 end
 
-local function findLiveOverworldCampBoss(wn, candidates)
-	local list = candidates or collectEnemyModels()
+function state._fn_findLiveOverworldCampBoss(wn, candidates)
+	local list = candidates or state._fn_collectEnemyModels()
 	for _, m in ipairs(CollectionService:GetTagged("OverworldCampMarker")) do
 		local campId = m:GetAttribute("CampId")
 		local isBossCamp = (campId == "spirit_user") or (m:GetAttribute("BossRespawnAt") ~= nil)
@@ -2630,22 +2630,22 @@ function state.getHighestGemCampTarget(originPos, wn, candidates, hasEnemyFilter
 	return bestM, bestDist
 end
 
-local function getBestTarget(originPos, overrideKeywords, allowFallback)
+function state._fn_getBestTarget(originPos, overrideKeywords, allowFallback)
 	local maxR, wn = state.maxRange, resolveWorldName(state.farmWorld)
-	local _, qKws = parseQuestObjectives()
+	local _, qKws = state._fn_parseQuestObjectives()
 	if overrideKeywords then qKws = overrideKeywords end
 	local hasQ, useQ = next(qKws) ~= nil, state.questPriority or (overrideKeywords ~= nil)
-	local candidates = collectEnemyModels()
+	local candidates = state._fn_collectEnemyModels()
 
 	if state.prioritizeOverworldBoss and not overrideKeywords then
-		local bossM, bPos = findLiveOverworldCampBoss(state.huntingMiniBossWorld or wn, candidates)
+		local bossM, bPos = state._fn_findLiveOverworldCampBoss(state.huntingMiniBossWorld or wn, candidates)
 		if bossM and bPos then
 			return bossM, (bPos - originPos).Magnitude, false, nil
 		end
 	end
 
 	if useQ and hasQ then
-		local camps = findMatchingSpawnCampPositions(qKws, wn)
+		local camps = state._fn_findMatchingSpawnCampPositions(qKws, wn)
 		if #camps > 0 then
 			local bestM, bestD = nil, math.huge
 			for _, camp in ipairs(camps) do
@@ -2670,7 +2670,7 @@ local function getBestTarget(originPos, overrideKeywords, allowFallback)
 			local dist = (tH.Position - originPos).Magnitude
 			if maxR == 0 or dist <= maxR then
 				if useQ and hasQ then
-					local qs = getMatchScore(child.Name, qKws)
+					local qs = state._fn_getMatchScore(child.Name, qKws)
 					if qs > 0 and (qs > bQS or (qs == bQS and dist < bQD)) then bQS = qs bQD = dist bQM = child end
 				end
 				if (not hasEnemyFilter or state.selectedEnemies[child.Name]) and dist < bSD then bSD = dist bSM = child end
@@ -2697,7 +2697,7 @@ local function getBestTarget(originPos, overrideKeywords, allowFallback)
 	return bSM, bSD, false, nil
 end
 
-local function leftClickEnemy(targetHRP)
+function state._fn_leftClickEnemy(targetHRP)
 	local cam = workspace.CurrentCamera
 	if not cam or not targetHRP then return end
 	local sp, onScr = cam:WorldToViewportPoint(targetHRP.Position)
@@ -2710,7 +2710,7 @@ local function leftClickEnemy(targetHRP)
 	end)
 end
 
-local function engageEnemyModel(model, targetHRP)
+function state._fn_engageEnemyModel(model, targetHRP)
 	local engagedByEcs = false
 	if model and ECS.world and ECS.replicator then
 		local hostiles, _, packByModel = scanEcsUnits()
@@ -2735,7 +2735,7 @@ local function engageEnemyModel(model, targetHRP)
 			end
 		end
 	end
-	if (not engagedByEcs) and state.autoClick and targetHRP then leftClickEnemy(targetHRP) end
+	if (not engagedByEcs) and state.autoClick and targetHRP then state._fn_leftClickEnemy(targetHRP) end
 end
 
 function state.getTargetShieldState()
@@ -2918,7 +2918,7 @@ function state.selectOptimalSkillSlots(slotTable)
 	return chosen
 end
 
-local function useChampionAbilities()
+function state._fn_useChampionAbilities()
 	local slotTable, shState = state.abilitySlots, "none"
 	if state.smartCastEnabled then
 		shState = state.getTargetShieldState()
@@ -2938,7 +2938,7 @@ local function useChampionAbilities()
 	end
 end
 
-local function scanQuestNPCs(mapFilter)
+function state._fn_scanQuestNPCs(mapFilter)
 	local maps = workspace:FindFirstChild("Maps")
 	if not maps then return {} end
 	local res = {}
@@ -2962,13 +2962,13 @@ local function scanQuestNPCs(mapFilter)
 	return res
 end
 
-local function scanQuestlineChoices()
+function state._fn_scanQuestlineChoices()
 	local out = {}
-	for _, e in ipairs(scanQuestNPCs(resolveWorldName(state.questMap))) do table.insert(out, { label = string.format("%s [%s]", e.displayName, e.mapName), value = e.key }) end
+	for _, e in ipairs(state._fn_scanQuestNPCs(resolveWorldName(state.questMap))) do table.insert(out, { label = string.format("%s [%s]", e.displayName, e.mapName), value = e.key }) end
 	return out
 end
 
-local function advanceQuestDialogueUI()
+function state._fn_advanceQuestDialogueUI()
 	for _ = 1, 6 do
 		local clicked = false
 		for _, gui in ipairs(PlayerGui:GetChildren()) do
@@ -2991,7 +2991,7 @@ local function advanceQuestDialogueUI()
 	end
 end
 
-local function findBestPromptInWorld(keywords, actionHint)
+function state._fn_findBestPromptInWorld(keywords, actionHint)
 	local wn = LocalPlayer:GetAttribute("OverworldWorldId") or "All"
 	local root = (workspace:FindFirstChild("Maps") and workspace.Maps:FindFirstChild(wn)) or workspace
 	local bestP, bestS = nil, -1
@@ -2999,14 +2999,14 @@ local function findBestPromptInWorld(keywords, actionHint)
 		if d:IsA("ProximityPrompt") and d.Enabled then
 			local act, obj = (d.ActionText or ""):lower(), (d.ObjectText or ""):lower()
 			local pn = (d.Parent and d.Parent.Name:lower() or "") .. " " .. ((d.Parent and d.Parent.Parent and d.Parent.Parent.Name:lower()) or "")
-			local sc = getMatchScore(act .. " " .. obj .. " " .. pn, keywords) + ((actionHint and act:find(actionHint, 1, true)) and 3 or 0)
+			local sc = state._fn_getMatchScore(act .. " " .. obj .. " " .. pn, keywords) + ((actionHint and act:find(actionHint, 1, true)) and 3 or 0)
 			if sc > bestS then bestS = sc bestP = d end
 		end
 	end
 	return bestP, bestS
 end
 
-local function runAutoGetQuests(statusLabel)
+function state._fn_runAutoGetQuests(statusLabel)
 	if state.isDoingQuestAction then return end
 	state.isDoingQuestAction = true
 	pcall(function()
@@ -3024,7 +3024,7 @@ local function runAutoGetQuests(statusLabel)
 		local clearedBosses = (snapQ and snapQ.ClearedBosses) or {}
 		local claimedLines = (snapQ and snapQ.ClaimedQuestlines) or {}
 		local unlockedWorlds = { hub=true, alien=true, pirate=clearedBosses.alien==true, ninja=clearedBosses.pirate==true, city=clearedBosses.ninja==true, ant=clearedBosses.city==true }
-		local npcs, hasF, targets = scanQuestNPCs(wm), next(state.selectedQuestlines) ~= nil, {}
+		local npcs, hasF, targets = state._fn_scanQuestNPCs(wm), next(state.selectedQuestlines) ~= nil, {}
 		for _, e in ipairs(npcs) do
 			if (not hasF or state.selectedQuestlines[e.key]) and (state.questMap ~= "All" or unlockedWorlds[e.mapName] ~= false) then
 				table.insert(targets, e)
@@ -3065,7 +3065,7 @@ local function runAutoGetQuests(statusLabel)
 					if hrp and entry.model and entry.model.Parent then
 						if state.autoNpcTravel then local p = entry.model:GetPivot().Position moveToCFrame(hrp, CFrame.lookAt(p + Vector3.new(0,0,5), p), true) task.wait(0.15) end
 						if statusLabel then statusLabel.Text = "  Quests: Talking to " .. entry.displayName end
-						triggerPrompt(entry.prompt) task.wait(0.35) advanceQuestDialogueUI()
+						triggerPrompt(entry.prompt) task.wait(0.35) state._fn_advanceQuestDialogueUI()
 						if clR and clR:IsA("RemoteFunction") then pcall(function() clR:InvokeServer(npcId) end) end
 						pcall(function() accR:InvokeServer(npcId, nextQid) end)
 						task.wait(0.3)
@@ -3079,7 +3079,7 @@ local function runAutoGetQuests(statusLabel)
 end
 
 local recordPreRunServer
-local function executeFullQuestObjective(obj, statusLabel)
+function state._fn_executeFullQuestObjective(obj, statusLabel)
 	local _, _, hrp = getCharacterParts()
 	if not hrp then return false end
 	local net = ReplicatedStorage:FindFirstChild("Network")
@@ -3089,14 +3089,14 @@ local function executeFullQuestObjective(obj, statusLabel)
 		if obj.questId and clR then pcall(function() clR:InvokeServer(obj.questId) end) end
 		if obj.actionBtn then clickGuiButton(obj.actionBtn) task.wait(0.4) end
 		local bestN, bestS = nil, 0
-		for _, e in ipairs(scanQuestNPCs(LocalPlayer:GetAttribute("OverworldWorldId") or "All")) do
-			local sc = getMatchScore(e.displayName .. " " .. e.npcName, obj.headingKeywords) + getMatchScore(e.displayName .. " " .. e.npcName, obj.keywords)
+		for _, e in ipairs(state._fn_scanQuestNPCs(LocalPlayer:GetAttribute("OverworldWorldId") or "All")) do
+			local sc = state._fn_getMatchScore(e.displayName .. " " .. e.npcName, obj.headingKeywords) + state._fn_getMatchScore(e.displayName .. " " .. e.npcName, obj.keywords)
 			if sc > bestS then bestS = sc bestN = e end
 		end
 		if bestN then
 			local p = bestN.model:GetPivot().Position
 			moveToCFrame(hrp, CFrame.lookAt(p + Vector3.new(0,0,5), p), true) task.wait(0.15)
-			triggerPrompt(bestN.prompt) task.wait(0.35) advanceQuestDialogueUI()
+			triggerPrompt(bestN.prompt) task.wait(0.35) state._fn_advanceQuestDialogueUI()
 			local nid, accR = bestN.model:GetAttribute("NpcId") or bestN.npcName, net and net:FindFirstChild("AcceptNpcQuest")
 			if clR then pcall(function() clR:InvokeServer(nid) end) end
 			if accR then pcall(function() accR:InvokeServer(nid) end) end
@@ -3148,7 +3148,7 @@ local function executeFullQuestObjective(obj, statusLabel)
 		end
 		local rem = net and net:FindFirstChild("FeedChampion")
 		if uid and rem and ItemDefs and ItemDefs.isFeedable then
-			for _, c in ipairs(getFruitChoices()) do
+			for _, c in ipairs(state._fn_getFruitChoices()) do
 				if c.value ~= "auto" and (items[c.value] or 0) > 0 then
 					if statusLabel then statusLabel.Text = "  Quest [Feed]: " .. c.value end
 					local ok, res = pcall(function() return rem:InvokeServer(uid, { [c.value] = 1 }) end)
@@ -3164,15 +3164,15 @@ local function executeFullQuestObjective(obj, statusLabel)
 			local okR, resR = pcall(function() return repR:InvokeServer(rId) end)
 			if okR and resR then task.wait(0.4) return true end
 		end
-		local pr, sc = findBestPromptInWorld(obj.keywords, "repair")
+		local pr, sc = state._fn_findBestPromptInWorld(obj.keywords, "repair")
 		if pr and sc > 0 then
 			local pos = getPromptPosition(pr)
 			if pos then moveToCFrame(hrp, CFrame.lookAt(pos + Vector3.new(0,0,5), pos), true) task.wait(0.15) triggerPrompt(pr) task.wait(0.5) return true end
 		end
 	elseif obj.kind == "meet_npc" then
 		local bestN, bestS = nil, 0
-		for _, e in ipairs(scanQuestNPCs(LocalPlayer:GetAttribute("OverworldWorldId") or "All")) do
-			local sc = getMatchScore(e.displayName .. " " .. e.npcName, obj.keywords)
+		for _, e in ipairs(state._fn_scanQuestNPCs(LocalPlayer:GetAttribute("OverworldWorldId") or "All")) do
+			local sc = state._fn_getMatchScore(e.displayName .. " " .. e.npcName, obj.keywords)
 			if sc > bestS then bestS = sc bestN = e end
 		end
 		if bestN then
@@ -3181,7 +3181,7 @@ local function executeFullQuestObjective(obj, statusLabel)
 			triggerPrompt(bestN.prompt)
 			local mr = net and net:FindFirstChild("MeetNpc")
 			if mr then pcall(function() mr:FireServer(bestN.model:GetAttribute("NpcId") or bestN.npcName) end) end
-			task.wait(0.35) advanceQuestDialogueUI()
+			task.wait(0.35) state._fn_advanceQuestDialogueUI()
 			return true
 		end
 	elseif obj.kind == "find" then
@@ -3193,7 +3193,7 @@ local function executeFullQuestObjective(obj, statusLabel)
 		end
 		for _, qi in ipairs(CollectionService:GetTagged("QuestItem")) do
 			local qid = tostring(qi:GetAttribute("QuestItemId") or qi.Name)
-			local isWanted = (next(wantedSet) ~= nil and wantedSet[qid]) or (getMatchScore(qid, obj.keywords) > 0)
+			local isWanted = (next(wantedSet) ~= nil and wantedSet[qid]) or (state._fn_getMatchScore(qid, obj.keywords) > 0)
 			local alreadyFound = ctx and obj.questId and QuestLogic.spotFound and QuestLogic.spotFound(obj.questId, qid, ctx)
 			if isWanted and not alreadyFound then
 				local pos = findInstancePosition(qi)
@@ -3213,12 +3213,12 @@ local function executeFullQuestObjective(obj, statusLabel)
 					end
 					if picked then task.wait(0.3) return true end
 					-- Guarding enemies present: engage nearest enemy within 65 studs so combat clears them
-					local nearE = getBestTarget(pos, nil, true)
+					local nearE = state._fn_getBestTarget(pos, nil, true)
 					if nearE then
 						local tH = nearE:FindFirstChild("HumanoidRootPart") or nearE.PrimaryPart
 						if tH and (tH.Position - pos).Magnitude <= 65 then
-							engageEnemyModel(nearE, tH)
-							if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() useChampionAbilities() end
+							state._fn_engageEnemyModel(nearE, tH)
+							if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() state._fn_useChampionAbilities() end
 							task.wait(0.25)
 					if state.restoreIdentity then state.restoreIdentity() end
 							return true
@@ -3227,7 +3227,7 @@ local function executeFullQuestObjective(obj, statusLabel)
 				end
 			end
 		end
-		local pr, sc = findBestPromptInWorld(obj.keywords, nil)
+		local pr, sc = state._fn_findBestPromptInWorld(obj.keywords, nil)
 		if pr and sc > 0 then local pos = getPromptPosition(pr) if pos then moveToCFrame(hrp, CFrame.lookAt(pos + Vector3.new(0,0,4), pos), true) task.wait(0.15) triggerPrompt(pr) task.wait(0.4) return true end
 		elseif obj.actionBtn then clickGuiButton(obj.actionBtn) task.wait(1.0) return true end
 	elseif obj.kind == "flag" then
@@ -3241,13 +3241,13 @@ local function executeFullQuestObjective(obj, statusLabel)
 			if stripped ~= "" then flagKws[stripped] = true end
 			if fl:find("veil") then flagKws.veil = true flagKws.vessel = true flagKws.veil_vessel = true end
 		end
-		local nearE, _, _, campF = getBestTarget(hrp.Position, flagKws, false)
+		local nearE, _, _, campF = state._fn_getBestTarget(hrp.Position, flagKws, false)
 		if nearE then return false end
 		if campF then
 			moveToCFrame(hrp, CFrame.new(campF.position + Vector3.new(0, 0, 5)), true)
 			task.wait(0.2)
 		end
-		local pr, sc = findBestPromptInWorld(flagKws, nil)
+		local pr, sc = state._fn_findBestPromptInWorld(flagKws, nil)
 		if pr and sc > 0 then
 			local pos = getPromptPosition(pr)
 			if pos then moveToCFrame(hrp, CFrame.lookAt(pos + Vector3.new(0,0,4), pos), true) task.wait(0.15) triggerPrompt(pr) task.wait(0.4) return true end
@@ -3255,7 +3255,7 @@ local function executeFullQuestObjective(obj, statusLabel)
 	elseif obj.kind == "boss" then
 		local tw = obj.worldId or LocalPlayer:GetAttribute("OverworldWorldId") or "alien"
 		if state.autoNpcTravel then ensureWorldTravel(tw, statusLabel) end
-		if getBestTarget(hrp.Position, obj.keywords, false) then return false end
+		if state._fn_getBestTarget(hrp.Position, obj.keywords, false) then return false end
 		local gate = workspace:FindFirstChild("Maps") and workspace.Maps:FindFirstChild(tw) and workspace.Maps[tw]:FindFirstChild("BossGate")
 		if gate and net then
 			local repR, cb = net:FindFirstChild("RepairObject"), net:FindFirstChild("ChallengeBoss")
@@ -3265,7 +3265,7 @@ local function executeFullQuestObjective(obj, statusLabel)
 				if okB and resB then task.wait(1.2) return true end
 			end
 		end
-		local pr, sc = findBestPromptInWorld(obj.keywords, "boss")
+		local pr, sc = state._fn_findBestPromptInWorld(obj.keywords, "boss")
 		if pr and sc > 0 then local pos = getPromptPosition(pr) if pos then moveToCFrame(hrp, CFrame.lookAt(pos + Vector3.new(0,0,5), pos), true) task.wait(0.15) triggerPrompt(pr) task.wait(0.5) return true end end
 	elseif obj.kind == "stage" and state.includeStageQuests then
 		local qCfg = QuestsConfig and QuestsConfig.getQuest and QuestsConfig.getQuest(obj.questId)
@@ -3287,7 +3287,7 @@ local function executeFullQuestObjective(obj, statusLabel)
 	return false
 end
 
-local function runOverworldBossCycle(statusLabel)
+function state._fn_runOverworldBossCycle(statusLabel)
 	if state.isDoingBossRun then return end
 	state.isDoingBossRun = true
 	pcall(function()
@@ -3318,7 +3318,7 @@ local function runOverworldBossCycle(statusLabel)
 				local cb = ReplicatedStorage:FindFirstChild("Network") and ReplicatedStorage.Network:FindFirstChild("ChallengeBoss")
 				if cb then pcall(function() cb:InvokeServer(tw) end) else triggerPrompt(cp) end
 				task.wait(1.5)
-				local bossM = getBestTarget(pos, extractKeywords(cp.ActionText or "boss"), false)
+				local bossM = state._fn_getBestTarget(pos, state._fn_extractKeywords(cp.ActionText or "boss"), false)
 				if not bossM then bossM = select(1, findNearestInstanceEnemy(pos)) end
 				if bossM then
 					local clicked = false
@@ -3330,11 +3330,11 @@ local function runOverworldBossCycle(statusLabel)
 							local dist = (cH.Position - bH.Position).Magnitude
 							if not clicked then
 								moveToCFrame(cH, gCF, false)
-								if dist <= state.engageRange or state.moveMode == "Instant" then cancelActiveTween() engageEnemyModel(bossM, bH) clicked = true end
+								if dist <= state.engageRange or state.moveMode == "Instant" then cancelActiveTween() state._fn_engageEnemyModel(bossM, bH) clicked = true end
 							else
 								statusLabel.Text = "  Boss: Fighting " .. bossM.Name
-								engageEnemyModel(bossM, bH)
-								if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() useChampionAbilities() end
+								state._fn_engageEnemyModel(bossM, bH)
+								if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() state._fn_useChampionAbilities() end
 							end
 						end
 						task.wait(0.15)
@@ -3638,10 +3638,10 @@ local function engageWaveEnemy(target, statusLabel, prefix)
 	end
 	if dist <= state.engageRange or state.moveMode == "Instant" then
 		cancelActiveTween()
-		engageEnemyModel(target, tH)
-		if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() useChampionAbilities() end
+		state._fn_engageEnemyModel(target, tH)
+		if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() state._fn_useChampionAbilities() end
 	else
-		engageEnemyModel(target, tH)
+		state._fn_engageEnemyModel(target, tH)
 	end
 	if statusLabel then pcall(function() statusLabel.Text = string.format("  %s %s (%.1f)", prefix, tostring(target and target.Name or "?"), dist or 0) end) end
 end
@@ -4078,8 +4078,8 @@ local function stepAutoRaidAndStage(statusLabel)
 							else
 								cancelActiveTween()
 							end
-							engageEnemyModel(t, tH)
-							if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() useChampionAbilities() end
+							state._fn_engageEnemyModel(t, tH)
+							if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() state._fn_useChampionAbilities() end
 							if (os.clock() - (state.lastBudRetreatAt or 0)) >= 0.35 then
 								state.lastBudRetreatAt = os.clock()
 								retreatUnits()
@@ -5005,7 +5005,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.1  |  DROP AO QUEBRAR PRESENTES", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.2  |  PAINEL CORRIGIDO", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -5425,8 +5425,8 @@ do
 
 	local farmL, farmR = createCard(fCombV, UDim2.fromOffset(0,0), UDim2.new(0.5,-4,1,0), true), createCard(fCombV, UDim2.new(0.5,4,0,0), UDim2.new(0.5,-4,1,0), true)
 	createStateButton(farmL, "Auto Farm", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,32), "autoFarm", function(on) if not on then cancelActiveTween() state.currentTarget=nil state.clickedTarget=nil retreatUnits() statusBadge.Text="  Idle" end end)
-	uiRefs.enemyDropdown = createDropdown({ parent=farmL, title="Enemies", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.selectedEnemies, getItems=scanEnemyChoices, getDisplayText=function() local c=0 for _ in pairs(state.selectedEnemies) do c=c+1 end return c==0 and "None" or (c.." selected") end })
-	uiRefs.farmWorldDropdown = createDropdown({ parent=farmL, title="World", pos=UDim2.fromOffset(8,80), size=UDim2.new(1,-16,0,28), multi=false, stateKey="farmWorld", getItems=getWorldChoices, getDisplayText=function() return state.farmWorld=="Current" and ("Current ("..resolveWorldName("Current")..")") or state.farmWorld end })
+	uiRefs.enemyDropdown = createDropdown({ parent=farmL, title="Enemies", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.selectedEnemies, getItems=state._fn_scanEnemyChoices, getDisplayText=function() local c=0 for _ in pairs(state.selectedEnemies) do c=c+1 end return c==0 and "None" or (c.." selected") end })
+	uiRefs.farmWorldDropdown = createDropdown({ parent=farmL, title="World", pos=UDim2.fromOffset(8,80), size=UDim2.new(1,-16,0,28), multi=false, stateKey="farmWorld", getItems=state._fn_getWorldChoices, getDisplayText=function() return state.farmWorld=="Current" and ("Current ("..resolveWorldName("Current")..")") or state.farmWorld end })
 	createDropdown({ parent=farmL, title="Nearest", pos=UDim2.fromOffset(8,114), size=UDim2.new(1,-16,0,28), multi=false, stateKey="maxRange", getItems=function() return CHOICES.RANGE end, getDisplayText=function() return state.maxRange>0 and ("<= "..state.maxRange) or "Unlimited" end })
 	createDropdown({ parent=farmL, title="Move", pos=UDim2.fromOffset(8,148), size=UDim2.new(1,-16,0,28), multi=false, stateKey="moveMode", getItems=function() return CHOICES.MOVE end, getDisplayText=function() return state.moveMode=="Instant" and "Instant TP" or "Tween" end })
 	createDropdown({ parent=farmL, title="Speed", pos=UDim2.fromOffset(8,182), size=UDim2.new(1,-16,0,28), multi=false, stateKey="tweenSpeed", getItems=function() return CHOICES.SPEED end, getDisplayText=function() return state.tweenSpeed.." /s" end })
@@ -5442,8 +5442,8 @@ do
 
 	local bL, bR = createCard(fBossV, UDim2.fromOffset(0,0), UDim2.new(0.5,-4,1,0)), createCard(fBossV, UDim2.new(0.5,4,0,0), UDim2.new(0.5,-4,1,0))
 	createStateButton(bL, "Auto Overworld Boss", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,32), "autoBoss", function(on) if not on then cancelActiveTween() retreatUnits() statusBadge.Text="  Idle" end end)
-	uiRefs.bossWorldDropdown = createDropdown({ parent=bL, title="Boss World", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,28), multi=false, stateKey="bossWorld", getItems=getWorldChoices, getDisplayText=function() return state.bossWorld=="Current" and ("Current ("..resolveWorldName("Current")..")") or state.bossWorld end })
-	createPrimaryButton(bL, "Run Boss Cycle Now", UDim2.fromOffset(8,80), UDim2.new(1,-16,0,30), THEME.accent, function() task.spawn(runOverworldBossCycle, statusBadge) end)
+	uiRefs.bossWorldDropdown = createDropdown({ parent=bL, title="Boss World", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,28), multi=false, stateKey="bossWorld", getItems=state._fn_getWorldChoices, getDisplayText=function() return state.bossWorld=="Current" and ("Current ("..resolveWorldName("Current")..")") or state.bossWorld end })
+	createPrimaryButton(bL, "Run Boss Cycle Now", UDim2.fromOffset(8,80), UDim2.new(1,-16,0,30), THEME.accent, function() task.spawn(state._fn_runOverworldBossCycle, statusBadge) end)
 	local bCd = mkLbl(bL, UDim2.fromOffset(8,118), UDim2.new(1,-16,0,32), "  Cooldown: Ready!", Color3.fromRGB(115,225,145), 11, false, Enum.Font.GothamBold)
 	bCd.BackgroundTransparency, bCd.BackgroundColor3 = 0.36, THEME.control addCorner(bCd, 7) addStroke(bCd, THEME.border, 0.90)
 	uiRefs.bossCooldownLabel = bCd
@@ -5460,13 +5460,13 @@ end
 do
 	local qL, qR = createCard(pages.Quests, UDim2.fromOffset(0,0), UDim2.new(0.5,-4,1,0), true), createCard(pages.Quests, UDim2.new(0.5,4,0,0), UDim2.new(0.5,-4,1,0), true)
 	createStateButton(qL, "Full Auto Quest", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,32), "fullAutoQuest", function(on) if not on then cancelActiveTween() state.currentTarget=nil state.clickedTarget=nil retreatUnits() statusBadge.Text="  Idle" end end)
-	uiRefs.questMapDropdown = createDropdown({ parent=qL, title="Quest Map", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,28), multi=false, stateKey="questMap", getItems=getWorldChoices, getDisplayText=function() return state.questMap=="Current" and ("Current ("..resolveWorldName("Current")..")") or state.questMap end })
-	uiRefs.questlineDropdown = createDropdown({ parent=qL, title="Questlines", pos=UDim2.fromOffset(8,80), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.selectedQuestlines, getItems=scanQuestlineChoices, getDisplayText=function() local c=0 for _ in pairs(state.selectedQuestlines) do c=c+1 end return c==0 and "All in Map" or (c.." selected") end })
-	createPrimaryButton(qL, "Get / Turn-In Quests Now", UDim2.fromOffset(8,114), UDim2.new(1,-16,0,30), THEME.accent, function() task.spawn(runAutoGetQuests, statusBadge) end)
+	uiRefs.questMapDropdown = createDropdown({ parent=qL, title="Quest Map", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,28), multi=false, stateKey="questMap", getItems=state._fn_getWorldChoices, getDisplayText=function() return state.questMap=="Current" and ("Current ("..resolveWorldName("Current")..")") or state.questMap end })
+	uiRefs.questlineDropdown = createDropdown({ parent=qL, title="Questlines", pos=UDim2.fromOffset(8,80), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.selectedQuestlines, getItems=state._fn_scanQuestlineChoices, getDisplayText=function() local c=0 for _ in pairs(state.selectedQuestlines) do c=c+1 end return c==0 and "All in Map" or (c.." selected") end })
+	createPrimaryButton(qL, "Get / Turn-In Quests Now", UDim2.fromOffset(8,114), UDim2.new(1,-16,0,30), THEME.accent, function() task.spawn(state._fn_runAutoGetQuests, statusBadge) end)
 	createToggleRow(qL, "Auto Claim Finished Quests", UDim2.fromOffset(8,150), UDim2.new(1,-16,0,30), state.autoClaimFinishedQuests, THEME.green, function(v) state.autoClaimFinishedQuests=v end)
 	local selQuestItem = nil
-	createDropdown({ parent=qL, title="Quest Item", pos=UDim2.fromOffset(8,186), size=UDim2.new(1,-16,0,28), multi=false, getItems=scanQuestItemChoices, isSelected=function(v) return selQuestItem and selQuestItem.value==v end, onToggle=function(v,it) selQuestItem=it end, getDisplayText=function() return selQuestItem and selQuestItem.label or "Pick Quest Item" end })
-	createPrimaryButton(qL, "TP to Selected Quest Item", UDim2.fromOffset(8,220), UDim2.new(1,-16,0,28), THEME.purple, function() task.spawn(function() local items=scanQuestItemChoices() local t=selQuestItem or items[1] if t then executeTeleport({kind="inst",instance=t.instance,worldId=t.worldId,label=t.label}, statusBadge) else statusBadge.Text="  Quests: No Quest Items spawned" end end) end)
+	createDropdown({ parent=qL, title="Quest Item", pos=UDim2.fromOffset(8,186), size=UDim2.new(1,-16,0,28), multi=false, getItems=state._fn_scanQuestItemChoices, isSelected=function(v) return selQuestItem and selQuestItem.value==v end, onToggle=function(v,it) selQuestItem=it end, getDisplayText=function() return selQuestItem and selQuestItem.label or "Pick Quest Item" end })
+	createPrimaryButton(qL, "TP to Selected Quest Item", UDim2.fromOffset(8,220), UDim2.new(1,-16,0,28), THEME.purple, function() task.spawn(function() local items=state._fn_scanQuestItemChoices() local t=selQuestItem or items[1] if t then state._fn_executeTeleport({kind="inst",instance=t.instance,worldId=t.worldId,label=t.label}, statusBadge) else statusBadge.Text="  Quests: No Quest Items spawned" end end) end)
 
 	createToggleRow(qR, "Auto Get Quests (NPCs)", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,30), state.autoGetQuests, THEME.green, function(v) state.autoGetQuests=v end)
 	createToggleRow(qR, "Include Daily Quests", UDim2.fromOffset(8,44), UDim2.new(1,-16,0,30), state.includeDailyQuests, THEME.amber, function(v) state.includeDailyQuests=v end)
@@ -5481,8 +5481,8 @@ do
 	local wL, wR = createCard(pages.World, UDim2.fromOffset(0,0), UDim2.new(0.5,-4,1,0)), createCard(pages.World, UDim2.new(0.5,4,0,0), UDim2.new(0.5,-4,1,0), true)
 	local selTp, tpDestDrop = nil, nil
 	createDropdown({ parent=wL, title="TP Group", pos=UDim2.fromOffset(8,10), size=UDim2.new(1,-16,0,30), multi=false, getItems=function() return CHOICES.TP_CATEGORY end, isSelected=function(v) return state.tpCategory==v end, onToggle=function(v) state.tpCategory=v selTp=nil if tpDestDrop then tpDestDrop.refresh() end end, getDisplayText=function() return state.tpCategory end })
-	tpDestDrop = createDropdown({ parent=wL, title="Location", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,30), multi=false, getItems=function() return getTeleportDestinations(state.tpCategory) end, isSelected=function(v) return selTp and selTp.value==v end, onToggle=function(_,it) selTp=it end, getDisplayText=function() return selTp and selTp.label or "Select Location" end })
-	createPrimaryButton(wL, "Instant Teleport Now", UDim2.fromOffset(8,84), UDim2.new(1,-16,0,32), THEME.accent, function() task.spawn(executeTeleport, selTp, statusBadge) end)
+	tpDestDrop = createDropdown({ parent=wL, title="Location", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,30), multi=false, getItems=function() return state._fn_getTeleportDestinations(state.tpCategory) end, isSelected=function(v) return selTp and selTp.value==v end, onToggle=function(_,it) selTp=it end, getDisplayText=function() return selTp and selTp.label or "Select Location" end })
+	createPrimaryButton(wL, "Instant Teleport Now", UDim2.fromOffset(8,84), UDim2.new(1,-16,0,32), THEME.accent, function() task.spawn(state._fn_executeTeleport, selTp, statusBadge) end)
 	uiRefs.worldInfoLbl = mkLbl(wL, UDim2.fromOffset(10,126), UDim2.new(1,-20,0,90), "World: -\nMode: -", Color3.fromRGB(147,197,253), 11, true)
 
 	createToggleRow(wR, "Auto Buy Merchants", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,28), state.autoBuyMerchants, THEME.green, function(v) state.autoBuyMerchants=v end)
@@ -5499,7 +5499,7 @@ do
 	merchOfferScroll.Position, merchOfferScroll.Size, merchOfferScroll.BackgroundColor3, merchOfferScroll.BackgroundTransparency, merchOfferScroll.BorderSizePixel, merchOfferScroll.ScrollBarThickness, merchOfferScroll.CanvasSize = UDim2.fromOffset(8,72), UDim2.new(1,-16,0,124), THEME.bg, 0.36, 0, 4, UDim2.fromOffset(0,0) addCorner(merchOfferScroll, 7) addStroke(merchOfferScroll, THEME.border, 0.90)
 	uiRefs.rebuildMerchantOffersUI = function()
 		for _, c in ipairs(merchOfferScroll:GetChildren()) do if c:IsA("Frame") or c:IsA("TextLabel") then c:Destroy() end end
-		local items = getMerchantItemChoices()
+		local items = state._fn_getMerchantItemChoices()
 		if #items == 0 then
 			mkLbl(merchOfferScroll, UDim2.fromOffset(8,8), UDim2.new(1,-16,0,24), "Select a Merchant above to view & set Qty.", THEME.muted, 11, false)
 			merchOfferScroll.CanvasSize = UDim2.fromOffset(0, 36)
@@ -5547,7 +5547,7 @@ do
 		merchOfferScroll.CanvasSize = UDim2.fromOffset(0, #items * (rowH + 3) + 8)
 	end
 	uiRefs.rebuildMerchantOffersUI()
-	createPrimaryButton(wR, "Buy Selected Offers Now", UDim2.fromOffset(8,200), UDim2.new(1,-16,0,28), THEME.green, function() task.spawn(runAutoBuyMerchants, statusBadge, true) end)
+	createPrimaryButton(wR, "Buy Selected Offers Now", UDim2.fromOffset(8,200), UDim2.new(1,-16,0,28), THEME.green, function() task.spawn(state._fn_runAutoBuyMerchants, statusBadge, true) end)
 	uiRefs.merchBalanceLbl = mkLbl(wR, UDim2.fromOffset(10,234), UDim2.new(1,-20,0,130), "Gold: 0 | Medals: 0 | Tower: 0", THEME.muted, 11, true)
 end
 
@@ -5556,7 +5556,7 @@ do
 	local rwL, rwR = createCard(pages.Rewards, UDim2.fromOffset(0,0), UDim2.new(0.5,-4,1,0)), createCard(pages.Rewards, UDim2.new(0.5,4,0,0), UDim2.new(0.5,-4,1,0))
 	createToggleRow(rwL, "Auto Claim Rewards", UDim2.fromOffset(8,10), UDim2.new(1,-16,0,32), state.autoClaimRewards, THEME.green, function(v) state.autoClaimRewards=v end)
 	createDropdown({ parent=rwL, title="Sources", pos=UDim2.fromOffset(8,48), size=UDim2.new(1,-16,0,30), multi=true, setTable=state.rewardSources, getItems=function() return CHOICES.REWARD_SOURCE end, getDisplayText=function() local c=0 for _,v in pairs(state.rewardSources) do if v then c=c+1 end end return c.." enabled" end })
-	createPrimaryButton(rwL, "Claim All Selected Now", UDim2.fromOffset(8,86), UDim2.new(1,-16,0,32), THEME.accent, function() task.spawn(runAutoClaimRewards, statusBadge, true) end)
+	createPrimaryButton(rwL, "Claim All Selected Now", UDim2.fromOffset(8,86), UDim2.new(1,-16,0,32), THEME.accent, function() task.spawn(state._fn_runAutoClaimRewards, statusBadge, true) end)
 	createToggleRow(rwL, "Auto Collect Christmas Gifts (30m)", UDim2.fromOffset(8,124), UDim2.new(1,-16,0,30), state.autoChristmasGifts, THEME.amber, function(v) state.autoChristmasGifts=v if v then state.lastChristmasGiftCheck=0 end end)
 	local eventStatus = mkLbl(rwL, UDim2.fromOffset(12,171), UDim2.new(1,-24,0,121),
         "Natal: aguardando horario",THEME.accentSoft,11,true,Enum.Font.GothamSemibold)
@@ -5574,7 +5574,7 @@ do
 	codeBox.MultiLine, codeBox.ClearTextOnFocus, codeBox.TextWrapped, codeBox.TextXAlignment, codeBox.TextYAlignment = true, false, true, Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
 	addCorner(codeBox, 8) addStroke(codeBox, THEME.border, 0.90)
 	local codeResLbl = mkLbl(rwR, UDim2.fromOffset(10,204), UDim2.new(1,-20,0,32), "Ready to redeem", Color3.fromRGB(147,197,253), 11, true)
-	createPrimaryButton(rwR, "Redeem Code(s)", UDim2.fromOffset(8,168), UDim2.new(0.65,-10,0,30), THEME.green, function() task.spawn(redeemCodesBatch, codeBox.Text, statusBadge, codeResLbl) end)
+	createPrimaryButton(rwR, "Redeem Code(s)", UDim2.fromOffset(8,168), UDim2.new(0.65,-10,0,30), THEME.green, function() task.spawn(state._fn_redeemCodesBatch, codeBox.Text, statusBadge, codeResLbl) end)
 	createPrimaryButton(rwR, "Clear", UDim2.new(0.65,2,0,168), UDim2.new(0.35,-10,0,30), THEME.control, function() codeBox.Text="" codeResLbl.Text="Cleared" end)
 end
 
@@ -5582,18 +5582,18 @@ end
 do
 	local sL, sR = createCard(pages.Summon, UDim2.fromOffset(0,0), UDim2.new(0.5,-4,1,0)), createCard(pages.Summon, UDim2.new(0.5,4,0,0), UDim2.new(0.5,-4,1,0))
 	uiRefs.summonStartBtn = createStateButton(sL, "Fast Auto Summon", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,32), "autoSummon")
-	uiRefs.bannerDropdown = createDropdown({ parent=sL, title="Banner", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,28), multi=false, stateKey="summonBanner", getItems=getBannerChoices, getDisplayText=function() local c=BannerConfig and BannerConfig[state.summonBanner] return (c and c.displayName) or state.summonBanner end })
+	uiRefs.bannerDropdown = createDropdown({ parent=sL, title="Banner", pos=UDim2.fromOffset(8,46), size=UDim2.new(1,-16,0,28), multi=false, stateKey="summonBanner", getItems=state._fn_getBannerChoices, getDisplayText=function() local c=BannerConfig and BannerConfig[state.summonBanner] return (c and c.displayName) or state.summonBanner end })
 	createDropdown({ parent=sL, title="Pull Count", pos=UDim2.fromOffset(8,80), size=UDim2.new(1,-16,0,28), multi=false, stateKey="summonCount", getItems=function() return CHOICES.PULL_COUNT end, getDisplayText=function() return state.summonCount.."x" end })
 	createDropdown({ parent=sL, title="Booster", pos=UDim2.fromOffset(8,114), size=UDim2.new(1,-16,0,28), multi=false, stateKey="summonBooster", getItems=function() return CHOICES.BOOSTER end, getDisplayText=function() for _,c in ipairs(CHOICES.BOOSTER) do if c.value==state.summonBooster then return c.label end end return "None" end })
 	createDropdown({ parent=sL, title="Delay", pos=UDim2.fromOffset(8,148), size=UDim2.new(1,-16,0,28), multi=false, stateKey="summonDelay", getItems=function() return CHOICES.PULL_DELAY end, getDisplayText=function() return math.floor(state.summonDelay*1000).." ms" end })
-	uiRefs.stopTargetDropdown = createDropdown({ parent=sL, title="Stop At", pos=UDim2.fromOffset(8,182), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.stopSummonTargets, getItems=getBannerPoolChoices, getDisplayText=function() local c=0 for _ in pairs(state.stopSummonTargets) do c=c+1 end return c==0 and "Never Stop" or (c.." target(s)") end })
+	uiRefs.stopTargetDropdown = createDropdown({ parent=sL, title="Stop At", pos=UDim2.fromOffset(8,182), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.stopSummonTargets, getItems=state._fn_getBannerPoolChoices, getDisplayText=function() local c=0 for _ in pairs(state.stopSummonTargets) do c=c+1 end return c==0 and "Never Stop" or (c.." target(s)") end })
 	uiRefs.summonGemsLbl = mkLbl(sL, UDim2.fromOffset(10,218), UDim2.new(1,-20,0,24), "Gems: 0 | Units: 0", Color3.fromRGB(147,197,253), 11, false, Enum.Font.GothamSemibold)
 
 	createToggleRow(sR, "Skip Summon Animation", UDim2.fromOffset(8,10), UDim2.new(1,-16,0,32), state.skipAnimation, THEME.green, function(v) state.skipAnimation=v end)
 	createToggleRow(sR, "Auto-Lock Mythic/Secret/Shiny", UDim2.fromOffset(8,48), UDim2.new(1,-16,0,32), state.autoLockHigh, THEME.green, function(v) state.autoLockHigh=v end)
 	createToggleRow(sR, "Auto-Dismantle Rarities", UDim2.fromOffset(8,86), UDim2.new(1,-16,0,32), state.autoDismantle, THEME.amber, function(v) state.autoDismantle=v end)
-	createDropdown({ parent=sR, title="Dismantle", pos=UDim2.fromOffset(8,126), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.dismantleRarities, getItems=getRarityChoices, getDisplayText=function() local t={} for k in pairs(state.dismantleRarities) do table.insert(t,k) end table.sort(t) return #t==0 and "None" or table.concat(t,", ") end })
-	createPrimaryButton(sR, "Pull Once Now", UDim2.fromOffset(8,164), UDim2.new(1,-16,0,30), THEME.accent, function() task.spawn(runOneSummon, statusBadge) end)
+	createDropdown({ parent=sR, title="Dismantle", pos=UDim2.fromOffset(8,126), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.dismantleRarities, getItems=state._fn_getRarityChoices, getDisplayText=function() local t={} for k in pairs(state.dismantleRarities) do table.insert(t,k) end table.sort(t) return #t==0 and "None" or table.concat(t,", ") end })
+	createPrimaryButton(sR, "Pull Once Now", UDim2.fromOffset(8,164), UDim2.new(1,-16,0,30), THEME.accent, function() task.spawn(state._fn_runOneSummon, statusBadge) end)
 end
 
 -- 6. UNITS & ROLL TRAIT PAGE
@@ -5605,25 +5605,25 @@ do
 		local snap = getDataSnapshot()
 		local ch = snap and snap.Champions and snap.Champions[uid]
 		if not ch then return tostring(uid) end
-		local nm = getChampionInfo(ch.id)
+		local nm = state._fn_getChampionInfo(ch.id)
 		local lvl = (LevelConfig and LevelConfig.resolve) and LevelConfig.resolve(ch).level or 1
 		return string.format("%s Lv.%d", nm, lvl)
 	end
 
-	uiRefs.unitDrop = createDropdown({ parent=uL, title="Unit", pos=UDim2.fromOffset(8,8), size=UDim2.new(1,-16,0,28), multi=false, stateKey="unitSelectedUid", getItems=getChampionChoices, getDisplayText=function() return champLabelByUid(state.unitSelectedUid) end })
+	uiRefs.unitDrop = createDropdown({ parent=uL, title="Unit", pos=UDim2.fromOffset(8,8), size=UDim2.new(1,-16,0,28), multi=false, stateKey="unitSelectedUid", getItems=state._fn_getChampionChoices, getDisplayText=function() return champLabelByUid(state.unitSelectedUid) end })
 	createDropdown({ parent=uL, title="Min Grade", pos=UDim2.fromOffset(8,40), size=UDim2.new(1,-16,0,28), multi=false, stateKey="statTargetGrade", getItems=function() return CHOICES.STAT_GRADE end, getDisplayText=function() return tostring(state.statTargetGrade or "S").."+" end })
 	createDropdown({ parent=uL, title="Lock Stats", pos=UDim2.fromOffset(8,72), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.statLocks, getItems=function() return CHOICES.STAT_NAMES end, getDisplayText=function() local t={} for k,v in pairs(state.statLocks) do if v then table.insert(t,k) end end table.sort(t) return #t==0 and "None" or table.concat(t,", ") end })
 	uiRefs.statRollBtn = createStateButton(uL, "Auto Reroll Stats", UDim2.fromOffset(8,106), UDim2.new(1,-16,0,32), "autoStatReroll")
-	createPrimaryButton(uL, "Roll Stats Once", UDim2.fromOffset(8,142), UDim2.new(1,-16,0,28), THEME.accent, function() task.spawn(runStatRerollStep, statusBadge) end)
+	createPrimaryButton(uL, "Roll Stats Once", UDim2.fromOffset(8,142), UDim2.new(1,-16,0,28), THEME.accent, function() task.spawn(state._fn_runStatRerollStep, statusBadge) end)
 	uiRefs.unitStatInfoLbl = mkLbl(uL, UDim2.fromOffset(10,176), UDim2.new(1,-20,0,84), "Stat Rerolls: 0 | Locks: 0\nUnit: None selected", Color3.fromRGB(147,197,253), 11, true, Enum.Font.GothamSemibold)
 
-	uiRefs.traitUnitDrop = createDropdown({ parent=uR, title="Trait Unit", pos=UDim2.fromOffset(8,8), size=UDim2.new(1,-16,0,28), multi=false, stateKey="traitUnitUid", getItems=getChampionChoices, getDisplayText=function() return champLabelByUid(state.traitUnitUid) end })
+	uiRefs.traitUnitDrop = createDropdown({ parent=uR, title="Trait Unit", pos=UDim2.fromOffset(8,8), size=UDim2.new(1,-16,0,28), multi=false, stateKey="traitUnitUid", getItems=state._fn_getChampionChoices, getDisplayText=function() return champLabelByUid(state.traitUnitUid) end })
 	createDropdown({ parent=uR, title="Trait Pool", pos=UDim2.fromOffset(8,40), size=UDim2.new(1,-16,0,28), multi=false, stateKey="traitPool", getItems=function() return CHOICES.TRAIT_POOL end, getDisplayText=function() return state.traitPool == "holiday" and "Holiday" or "Normal" end })
 	createDropdown({ parent=uR, title="Trait Slot", pos=UDim2.fromOffset(8,72), size=UDim2.new(1,-16,0,28), multi=false, stateKey="traitSlot", getItems=function() return CHOICES.TRAIT_SLOT end, getDisplayText=function() for _,c in ipairs(CHOICES.TRAIT_SLOT) do if c.value==state.traitSlot then return c.label end end return tostring(state.traitSlot) end })
-	createDropdown({ parent=uR, title="Target Traits", pos=UDim2.fromOffset(8,104), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.targetTraits, getItems=getTraitChoices, getDisplayText=function() local c=0 for _,v in pairs(state.targetTraits) do if v then c=c+1 end end return c==0 and "Select Traits..." or (c.." target(s)") end })
+	createDropdown({ parent=uR, title="Target Traits", pos=UDim2.fromOffset(8,104), size=UDim2.new(1,-16,0,28), multi=true, setTable=state.targetTraits, getItems=state._fn_getTraitChoices, getDisplayText=function() local c=0 for _,v in pairs(state.targetTraits) do if v then c=c+1 end end return c==0 and "Select Traits..." or (c.." target(s)") end })
 	createToggleRow(uR, "Safety Guard (Keep Mythic/Secret)", UDim2.fromOffset(8,136), UDim2.new(1,-16,0,28), state.traitSafetyGuard, THEME.amber, function(v) state.traitSafetyGuard=v end)
 	uiRefs.traitRollBtn = createStateButton(uR, "Auto Roll Trait", UDim2.fromOffset(8,168), UDim2.new(1,-16,0,32), "autoTraitReroll")
-	createPrimaryButton(uR, "Roll Trait Once", UDim2.fromOffset(8,204), UDim2.new(1,-16,0,28), THEME.accent, function() task.spawn(runTraitRerollStep, statusBadge) end)
+	createPrimaryButton(uR, "Roll Trait Once", UDim2.fromOffset(8,204), UDim2.new(1,-16,0,28), THEME.accent, function() task.spawn(state._fn_runTraitRerollStep, statusBadge) end)
 	uiRefs.unitTraitInfoLbl = mkLbl(uR, UDim2.fromOffset(10,238), UDim2.new(1,-20,0,84), "Tokens: 0 | Holiday: 0\nTrait Unit: None", Color3.fromRGB(147,197,253), 11, true, Enum.Font.GothamSemibold)
 end
 
@@ -5838,7 +5838,7 @@ do
 	createToggleRow(scL, "Auto Abilities", UDim2.fromOffset(8,10), UDim2.new(1,-16,0,32), state.autoAbilities, THEME.green, function(v) state.autoAbilities=v end)
 	uiRefs.abilitySlotDropdown = createDropdown({
 		parent=scL, title="Ability Slots", pos=UDim2.fromOffset(8,48), size=UDim2.new(1,-16,0,28), multi=true,
-		getItems=getAbilitySlotChoices, isSelected=function(v) return state.abilitySlots[v]==true end,
+		getItems=state._fn_getAbilitySlotChoices, isSelected=function(v) return state.abilitySlots[v]==true end,
 		onToggle=function(v) state.abilitySlots[v]=not(state.abilitySlots[v]==true) end,
 		onSelectAll=function() for i=1,10 do state.abilitySlots[i]=true end end, onClear=function() for i=1,10 do state.abilitySlots[i]=false end end,
 		getDisplayText=function() local t={} for i=1,10 do if state.abilitySlots[i] then table.insert(t,tostring(i)) end end return #t==0 and "None" or (#t==10 and "All (1-10)" or table.concat(t,",")) end,
@@ -5851,14 +5851,14 @@ do
 	createToggleRow(scR, "Smart Cast (Shield Mode)", UDim2.fromOffset(8,10), UDim2.new(1,-16,0,32), state.smartCastEnabled, THEME.amber, function(v) state.smartCastEnabled=v end)
 	uiRefs.shieldBreakDropdown = createDropdown({
 		parent=scR, title="Break Shield", pos=UDim2.fromOffset(8,48), size=UDim2.new(1,-16,0,28), multi=true,
-		getItems=getAbilitySlotChoices, isSelected=function(v) return state.shieldBreakSlots[v]==true end,
+		getItems=state._fn_getAbilitySlotChoices, isSelected=function(v) return state.shieldBreakSlots[v]==true end,
 		onToggle=function(v) state.shieldBreakSlots[v]=not(state.shieldBreakSlots[v]==true) end,
 		onSelectAll=function() for i=1,10 do state.shieldBreakSlots[i]=true end end, onClear=function() for i=1,10 do state.shieldBreakSlots[i]=false end end,
 		getDisplayText=function() local t={} for i=1,10 do if state.shieldBreakSlots[i] then table.insert(t,tostring(i)) end end return #t==0 and "None" or (#t==10 and "All (1-10)" or table.concat(t,",")) end,
 	})
 	uiRefs.shieldBrokenDropdown = createDropdown({
 		parent=scR, title="After Break", pos=UDim2.fromOffset(8,82), size=UDim2.new(1,-16,0,28), multi=true,
-		getItems=getAbilitySlotChoices, isSelected=function(v) return state.shieldBrokenSlots[v]==true end,
+		getItems=state._fn_getAbilitySlotChoices, isSelected=function(v) return state.shieldBrokenSlots[v]==true end,
 		onToggle=function(v) state.shieldBrokenSlots[v]=not(state.shieldBrokenSlots[v]==true) end,
 		onSelectAll=function() for i=1,10 do state.shieldBrokenSlots[i]=true end end, onClear=function() for i=1,10 do state.shieldBrokenSlots[i]=false end end,
 		getDisplayText=function() local t={} for i=1,10 do if state.shieldBrokenSlots[i] then table.insert(t,tostring(i)) end end return #t==0 and "None" or (#t==10 and "All (1-10)" or table.concat(t,",")) end,
@@ -6226,7 +6226,7 @@ local function updateLiveLabels()
 			tostring(state.webhookLastStatus or "Ready")
 		)
 	end
-	local objs = parseQuestObjectives()
+	local objs = state._fn_parseQuestObjectives()
 	uiRefs.questPreviewLbl.Text = #objs > 0 and ("Quest: " .. objs[1].text) or "Quest: (none detected)"
 	local rem = state.bossCooldownEnd - os.clock()
 	uiRefs.bossCooldownLabel.Text = rem > 0 and ("  Cooldown: " .. formatSeconds(rem)) or "  Cooldown: Ready!"
@@ -6244,8 +6244,8 @@ local function updateLiveLabels()
 			local sUid = state.unitSelectedUid
 			local ch = sUid and snap.Champions and snap.Champions[sUid]
 			if ch then
-				local nm = getChampionInfo(ch.id)
-				local s1, s2, s3 = getChampStatGrades(ch)
+				local nm = state._fn_getChampionInfo(ch.id)
+				local s1, s2, s3 = state._fn_getChampStatGrades(ch)
 				uiRefs.unitStatInfoLbl.Text = string.format("Stat Rerolls: %d | Locks: %d\n%s\nSTR: %s | SPI: %s | VIT: %s", sr, sl, nm, s1, s2, s3)
 			else
 				uiRefs.unitStatInfoLbl.Text = string.format("Stat Rerolls: %d | Locks: %d\nUnit: None selected", sr, sl)
@@ -6256,9 +6256,9 @@ local function updateLiveLabels()
 			local tUid = state.traitUnitUid
 			local ch = tUid and snap.Champions and snap.Champions[tUid]
 			if ch then
-				local nm = getChampionInfo(ch.id)
-				local t1 = tostring(getChampTrait(ch, 1) or "None")
-				local t2 = tostring(getChampTrait(ch, 2) or "None")
+				local nm = state._fn_getChampionInfo(ch.id)
+				local t1 = tostring(state._fn_getChampTrait(ch, 1) or "None")
+				local t2 = tostring(state._fn_getChampTrait(ch, 2) or "None")
 				uiRefs.unitTraitInfoLbl.Text = string.format("Tokens: %d | Holiday: %d\n%s\nSlot 1: %s\nSlot 2: %s", tok, hTok, nm, t1, t2)
 			else
 				uiRefs.unitTraitInfoLbl.Text = string.format("Tokens: %d | Holiday: %d\nTrait Unit: None selected", tok, hTok)
@@ -6367,7 +6367,7 @@ end
 function state.fastStep()
 	if not state.running then return end
 	if state.restoreIdentity then state.restoreIdentity() end
-	if state.skipAnimation and state.autoSummon then dismissBannerCutsceneOverlay() end
+	if state.skipAnimation and state.autoSummon then state._fn_dismissBannerCutsceneOverlay() end
     -- Fast loop must not dismiss the Elemental Tower rewards before team switch.
     local holdElementalPopup = state.towerElementalDrop == true
         and state.towerId == "elemental"
@@ -6377,20 +6377,20 @@ function state.fastStep()
     if state.towerAutoClaim and not holdElementalPopup then
         state.dismissResourcesGetPopup(statusBadge)
     end
-	if state.autoSummon and (os.clock() - state.lastSummonTime) >= state.summonDelay then state.lastSummonTime = os.clock() runOneSummon(statusBadge) end
+	if state.autoSummon and (os.clock() - state.lastSummonTime) >= state.summonDelay then state.lastSummonTime = os.clock() state._fn_runOneSummon(statusBadge) end
 	if state.autoTraitReroll and not state._traitBusy and (os.clock() - state.lastTraitTime) >= 0.18 then
 		state.lastTraitTime = os.clock()
 		state._traitBusy = true
-		task.spawn(function() pcall(runTraitRerollStep, statusBadge) state._traitBusy = false end)
+		task.spawn(function() pcall(state._fn_runTraitRerollStep, statusBadge) state._traitBusy = false end)
 	end
 	if state.autoStatReroll and not state._statBusy and (os.clock() - state.lastStatTime) >= 0.25 then
 		state.lastStatTime = os.clock()
 		state._statBusy = true
-		task.spawn(function() pcall(runStatRerollStep, statusBadge) state._statBusy = false end)
+		task.spawn(function() pcall(state._fn_runStatRerollStep, statusBadge) state._statBusy = false end)
 	end
-	if state.autoEquipBestBase and (os.clock() - state.lastEquipCheck) >= 3.0 then state.lastEquipCheck = os.clock() equipBestBaseStatsAction(statusBadge, true) end
-	if state.autoBuyMerchants and (os.clock() - state.lastMerchantCheck) >= 5.0 then state.lastMerchantCheck = os.clock() runAutoBuyMerchants(statusBadge, false) end
-	if state.autoClaimRewards and (os.clock() - state.lastRewardCheck) >= 6.0 then state.lastRewardCheck = os.clock() runAutoClaimRewards(statusBadge, false) end
+	if state.autoEquipBestBase and (os.clock() - state.lastEquipCheck) >= 3.0 then state.lastEquipCheck = os.clock() state._fn_equipBestBaseStatsAction(statusBadge, true) end
+	if state.autoBuyMerchants and (os.clock() - state.lastMerchantCheck) >= 5.0 then state.lastMerchantCheck = os.clock() state._fn_runAutoBuyMerchants(statusBadge, false) end
+	if state.autoClaimRewards and (os.clock() - state.lastRewardCheck) >= 6.0 then state.lastRewardCheck = os.clock() state._fn_runAutoClaimRewards(statusBadge, false) end
 end
 task.spawn(function()
 	while state.running do
@@ -6412,7 +6412,7 @@ function state.mainStep()
 	end
 	if state.autoClaimFinishedQuests and (os.clock() - state.lastClaimQuestCheck) >= 2.0 then
 		state.lastClaimQuestCheck = os.clock()
-		autoClaimFinishedQuestsAction()
+		state._fn_autoClaimFinishedQuestsAction()
 	end
 	local gm = workspace:GetAttribute("GamemodeId") or "overworld"
     if gm=="raid" and state.autoRaid and (tonumber(state.giftRaidRunStartUnix) or 0)==0 then
@@ -6451,10 +6451,10 @@ function state.mainStep()
 					state.lastChestCheck = os.clock() openEligibleChests(resolveWorldName(state.farmWorld), state.openKeyChests, statusBadge)
 				end
 				if topTask == "autoBoss" and state.autoBoss and not state.isDoingBossRun and not state.isDoingQuestAction and os.clock() >= state.bossCooldownEnd then
-					runOverworldBossCycle(statusBadge)
+					state._fn_runOverworldBossCycle(statusBadge)
 				end
 				if allowOther and state.autoGetQuests and not state.isDoingQuestAction and not state.isDoingBossRun and (os.clock() - state.lastQuestCheck) >= state.questCheckInterval then
-					state.lastQuestCheck = os.clock() runAutoGetQuests(statusBadge)
+					state.lastQuestCheck = os.clock() state._fn_runAutoGetQuests(statusBadge)
 				end
 			end
 			local activeTaskNow = (gm == "overworld" and state.getActivePriorityTask) and state.getActivePriorityTask() or nil
@@ -6463,13 +6463,13 @@ function state.mainStep()
 				if char and hrp then
 					local activeQKws, activeQWorld, allowAnyMob, skipCombat = nil, nil, false, false
 					if state.fullAutoQuest then
-						local objs = parseQuestObjectives()
-						if #objs == 0 then statusBadge.Text="  No active quest, talking to NPC..." runAutoGetQuests(statusBadge) skipCombat = true
+						local objs = state._fn_parseQuestObjectives()
+						if #objs == 0 then statusBadge.Text="  No active quest, talking to NPC..." state._fn_runAutoGetQuests(statusBadge) skipCombat = true
 						else
-							for _, o in ipairs(objs) do if o.kind=="turn_in" and executeFullQuestObjective(o, statusBadge) then skipCombat=true break end end
-							if not skipCombat then for _, o in ipairs(objs) do if o.kind~="combat" and o.kind~="turn_in" and (o.kind~="stage" or (state.includeStageQuests and not (o.text:lower():find("raid") and not state.autoRaid))) and executeFullQuestObjective(o, statusBadge) then skipCombat=true break end end end
+							for _, o in ipairs(objs) do if o.kind=="turn_in" and state._fn_executeFullQuestObjective(o, statusBadge) then skipCombat=true break end end
+							if not skipCombat then for _, o in ipairs(objs) do if o.kind~="combat" and o.kind~="turn_in" and (o.kind~="stage" or (state.includeStageQuests and not (o.text:lower():find("raid") and not state.autoRaid))) and state._fn_executeFullQuestObjective(o, statusBadge) then skipCombat=true break end end end
 							if not skipCombat then
-								for _, o in ipairs(objs) do if o.kind=="combat" or o.kind=="boss" or o.kind=="flag" then local m,_,_,cf = getBestTarget(hrp.Position, o.keywords, false) if m or cf then activeQKws=o.keywords activeQWorld=o.worldId break end end end
+								for _, o in ipairs(objs) do if o.kind=="combat" or o.kind=="boss" or o.kind=="flag" then local m,_,_,cf = state._fn_getBestTarget(hrp.Position, o.keywords, false) if m or cf then activeQKws=o.keywords activeQWorld=o.worldId break end end end
 								if not activeQKws then for _, o in ipairs(objs) do if o.kind=="combat" or o.kind=="boss" then activeQKws=o.keywords activeQWorld=o.worldId allowAnyMob=o.anyWorldMob==true break end end end
 							end
 						end
@@ -6482,7 +6482,7 @@ function state.mainStep()
 							wn = activeQWorld
 						elseif (state.prioritizeOverworldBoss or state.hopForMiniBoss) and state.autoFarm and not state.fullAutoQuest then
 							state.updateSpiritUserRespawnFromMarkers()
-							local bossWorld = getLiveBossCampWorld()
+							local bossWorld = state._fn_getLiveBossCampWorld()
 							if (not bossWorld) and state.huntingMiniBossWorld and state.lastMiniBossTarget then
 								local huntW = state.huntingMiniBossWorld
 								statusBadge.Text = "  Spirit User killed! Claiming chest..."
@@ -6499,7 +6499,7 @@ function state.mainStep()
 								ensureWorldTravel("city", statusBadge)
 								task.wait(0.6)
 								state.updateSpiritUserRespawnFromMarkers()
-								bossWorld = getLiveBossCampWorld()
+								bossWorld = state._fn_getLiveBossCampWorld()
 								if not bossWorld and not state.spiritUserRespawnAt then
 									state.spiritUserRespawnAt = os.time() + 120
 								end
@@ -6518,7 +6518,7 @@ function state.mainStep()
 						local target, isQ, campF = state.currentTarget, false, nil
 						local liveMiniBoss = nil
 						if (state.prioritizeOverworldBoss or state.hopForMiniBoss) and state.autoFarm and not state.fullAutoQuest then
-							liveMiniBoss = findLiveOverworldCampBoss(wn)
+							liveMiniBoss = state._fn_findLiveOverworldCampBoss(wn)
 							if liveMiniBoss then
 								state.sawMiniBossAt = os.clock()
 								state.lastMiniBossTarget = liveMiniBoss
@@ -6544,7 +6544,7 @@ function state.mainStep()
 						local targetValid = isEnemyAlive(target) and not sealedHostiles[target] and (not hasEcsHostiles or hostilesNow[target] ~= nil)
 						if not skipCombat and not targetValid then
 							state.currentTarget = nil state.clickedTarget = nil
-							target, _, isQ, campF = getBestTarget(hrp.Position, activeQKws, (not state.fullAutoQuest) or state.autoFarm or allowAnyMob)
+							target, _, isQ, campF = state._fn_getBestTarget(hrp.Position, activeQKws, (not state.fullAutoQuest) or state.autoFarm or allowAnyMob)
 							state.currentTarget = target
 						end
 						if target then
@@ -6560,15 +6560,15 @@ function state.mainStep()
 									moveToCFrame(hrp, goalCF, false)
 									if dist <= state.engageRange or state.moveMode == "Instant" then
 										cancelActiveTween()
-										engageEnemyModel(target, tH)
+										state._fn_engageEnemyModel(target, tH)
 										state.clickedTarget = target
 									elseif dist <= 100 then
-										engageEnemyModel(target, tH)
+										state._fn_engageEnemyModel(target, tH)
 									end
 								else
 									statusBadge.Text = string.format("  Waiting for %s to die...", target.Name)
-									engageEnemyModel(target, tH)
-									if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() useChampionAbilities() end
+									state._fn_engageEnemyModel(target, tH)
+									if state.autoAbilities and (os.clock() - state.lastAbilityTime) >= state.abilityInterval then state.lastAbilityTime = os.clock() state._fn_useChampionAbilities() end
 								end
 							end
 						elseif campF then
