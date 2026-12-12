@@ -4359,17 +4359,31 @@ end
 -- Floating Mobile Toggle Pill (Touch & Mouse draggable)
 local mobileToggleBtn = Instance.new("TextButton", screenGui)
 mobileToggleBtn.Name = "B4N_HUB_Toggle"
-mobileToggleBtn.Size = UDim2.fromOffset(42, 42)
+mobileToggleBtn.Size = UDim2.fromOffset(56, 56)
 mobileToggleBtn.Position = UDim2.new(0, 14, 0.5, -21)
 mobileToggleBtn.BackgroundColor3 = THEME.bg
-mobileToggleBtn.BackgroundTransparency = 0.16
+mobileToggleBtn.BackgroundTransparency = 0.03
 mobileToggleBtn.Text = "B4N"
 mobileToggleBtn.TextColor3 = THEME.accentSoft
 mobileToggleBtn.Font = Enum.Font.GothamBold
-mobileToggleBtn.TextSize = 16
+mobileToggleBtn.TextSize = 18
 mobileToggleBtn.AutoButtonColor = false
 mobileToggleBtn.ZIndex = 90
-addCorner(mobileToggleBtn, 12) addStroke(mobileToggleBtn, THEME.accentSoft, 0.45)
+mobileToggleBtn.Visible = false
+addCorner(mobileToggleBtn, 17) addStroke(mobileToggleBtn, THEME.accentSoft, 0.12)
+local b4nFloatGlow = Instance.new("UIGradient", mobileToggleBtn)
+b4nFloatGlow.Color = ColorSequence.new(Color3.fromRGB(58, 29, 104), Color3.fromRGB(15, 11, 34))
+b4nFloatGlow.Rotation = 35
+local b4nFloatBadge = Instance.new("TextLabel", mobileToggleBtn)
+b4nFloatBadge.Name = "B4N_Badge"
+b4nFloatBadge.Size = UDim2.new(1,0,0,13)
+b4nFloatBadge.Position = UDim2.new(0,0,1,-15)
+b4nFloatBadge.BackgroundTransparency = 1
+b4nFloatBadge.Text = "HUB"
+b4nFloatBadge.Font = Enum.Font.GothamBold
+b4nFloatBadge.TextSize = 9
+b4nFloatBadge.TextColor3 = Color3.fromRGB(224,206,255)
+b4nFloatBadge.ZIndex = 91
 do
 	local grad = Instance.new("UIGradient", mainFrame)
 	grad.Color = ColorSequence.new(Color3.fromRGB(25, 21, 43), Color3.fromRGB(12, 12, 21))
@@ -4399,7 +4413,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.6  |  B4N EDITION", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.7  |  FLOATING LOGO", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -5539,9 +5553,15 @@ local function updateLiveLabels()
 end
 
 local minimized, highGlass = false, false
+local function b4nSetMinimized(value)
+    minimized = value == true
+    closeActiveDropdown()
+    -- The whole window is hidden; only the draggable B4N logo remains.
+    mainFrame.Visible = not minimized
+    mobileToggleBtn.Visible = minimized
+end
 minBtn.MouseButton1Click:Connect(function()
-	closeActiveDropdown() minimized = not minimized contentRoot.Visible = not minimized
-	uiTween(mainFrame, 0.16, { Size = minimized and UDim2.fromOffset(WINDOW_W, 40) or UDim2.fromOffset(WINDOW_W, WINDOW_H) })
+    b4nSetMinimized(true)
 end)
 glassBtn.MouseButton1Click:Connect(function()
 	highGlass = not highGlass
@@ -5561,12 +5581,11 @@ end
 closeBtn.MouseButton1Click:Connect(function() shutdownHub(true) end)
 table.insert(state.connections, UserInputService.InputBegan:Connect(function(inp, gpe)
 	if not gpe and inp.KeyCode == Enum.KeyCode.RightShift then
-		closeActiveDropdown()
-		mainFrame.Visible = not mainFrame.Visible
-	end
+        b4nSetMinimized(not minimized)
+    end
 end))
 do
-	local pDrag, pMoved, pStart, pPos = false, false, nil, nil
+    local pDrag, pMoved, pStart, pPos = false, false, nil, nil
 	table.insert(state.connections, mobileToggleBtn.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			pDrag = true pMoved = false pStart = i.Position pPos = mobileToggleBtn.Position
@@ -5576,13 +5595,18 @@ do
 		if pDrag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
 			local d = i.Position - pStart
 			if d.Magnitude > 6 then pMoved = true end
-			mobileToggleBtn.Position = UDim2.new(pPos.X.Scale, pPos.X.Offset + d.X, pPos.Y.Scale, pPos.Y.Offset + d.Y)
+            local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+            local oldX = pPos.X.Scale * viewport.X + pPos.X.Offset
+            local oldY = pPos.Y.Scale * viewport.Y + pPos.Y.Offset
+            local x = math.clamp(oldX + d.X, 0, math.max(0, viewport.X - mobileToggleBtn.AbsoluteSize.X))
+            local y = math.clamp(oldY + d.Y, 0, math.max(0, viewport.Y - mobileToggleBtn.AbsoluteSize.Y))
+            mobileToggleBtn.Position = UDim2.fromOffset(x, y)
 		end
 	end))
 	table.insert(state.connections, UserInputService.InputEnded:Connect(function(i)
 		if pDrag and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
 			pDrag = false
-			if not pMoved then closeActiveDropdown() mainFrame.Visible = not mainFrame.Visible end
+            if not pMoved then b4nSetMinimized(false) end
 		end
 	end))
 end
