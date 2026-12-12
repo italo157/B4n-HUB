@@ -4564,7 +4564,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.9  |  RAID PRO + BOOST FPS", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.0  |  RAID PRO + BOOST FPS", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -4819,9 +4819,9 @@ local function createDropdown(opts)
 end
 
 local B4N_NAV_TITLES = {
-    Inicio = "Inicio", Farm = "Auto Farm", Quests = "Missoes", World = "Teleportes",
+    Inicio = "Início", Farm = "Auto Farm", Quests = "Missões", World = "Teleportes",
     Rewards = "Recompensas", Summon = "Invocações", Units = "Equipes e Personagens",
-    RaidPro = "Raids", Raids = "Raids Avancadas", Boost = "Otimizacao", Config = "Configuracoes"
+    RaidPro = "Raids", Raids = "Raids Avançadas", Boost = "Otimização", Config = "Configurações"
 }
 local B4N_NAV_ICONS = {
     Inicio = "⌂", Farm = "⚡", Quests = "✓", World = "◈",
@@ -4833,7 +4833,7 @@ local function createTab(name, order)
 	local active = (name == state.activeTab)
 	local b = Instance.new("TextButton")
 	b.Size, b.LayoutOrder, b.BackgroundColor3, b.BackgroundTransparency, b.Text, b.TextColor3, b.Font, b.TextSize, b.AutoButtonColor, b.Parent =
-		UDim2.new(1,0,0,40), order, active and THEME.accent or THEME.control, active and 0.20 or 0.72, name, active and THEME.text or THEME.muted, active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 12, false, sidebar
+		UDim2.new(1,0,0,42), order, active and THEME.accent or THEME.control, active and 0.08 or 0.74, name, active and THEME.text or THEME.muted, active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 12, false, sidebar
 	addCorner(b, 8)
 	b.TextXAlignment = Enum.TextXAlignment.Left
 	b.Text = "  " .. (B4N_NAV_ICONS[name] or "•") .. "   " .. (B4N_NAV_TITLES[name] or name)
@@ -6015,17 +6015,18 @@ local function b4nShowPage(key)
 end
 local function b4nNewPanel(parent, title, x, y, w, h)
     local p = Instance.new("Frame")
-    p.Position, p.Size = x, w
-    p.Position = UDim2.new(x.Scale, x.Offset, 0, y)
-    p.Size = UDim2.new(w.Scale, w.Offset, 0, h)
-    p.BackgroundColor3 = Color3.fromRGB(26, 22, 40)
+    -- x/w are UDim2, whose components are X.Scale and X.Offset.
+    -- v0.9 incorrectly read x.Scale / w.Scale and aborted UI rendering.
+    p.Position = UDim2.new(x.X.Scale, x.X.Offset, 0, y)
+    p.Size = UDim2.new(w.X.Scale, w.X.Offset, 0, h)
+    p.BackgroundColor3 = Color3.fromRGB(25, 19, 38)
     p.BackgroundTransparency = 0.02
     p.BorderSizePixel = 0
     p.Parent = parent
     addCorner(p, 13) addStroke(p, THEME.accentSoft, 0.68)
     local head = Instance.new("Frame",p)
     head.Size = UDim2.new(1,0,0,40)
-    head.BackgroundColor3 = Color3.fromRGB(38, 26, 59)
+    head.BackgroundColor3 = Color3.fromRGB(40, 22, 64)
     head.BackgroundTransparency = 0.05
     head.BorderSizePixel = 0
     addCorner(head, 12)
@@ -6049,6 +6050,7 @@ local function b4nDrop(parent,title,y,key,itemsFn,displayFn)
         onToggle=function(value) state[key]=value saveConfig() end,
     })
 end
+local b4nRaidUiOkay, b4nRaidUiError = pcall(function()
 do
     local root = pages.RaidPro
     local canvas = Instance.new("ScrollingFrame",root)
@@ -6135,8 +6137,24 @@ do
         end
     end)
 end
+end)
+if not b4nRaidUiOkay then
+    warn("[B4N HUB] Erro ao montar a tela Raids Pro:", tostring(b4nRaidUiError))
+    local fallback = Instance.new("TextButton", pages.RaidPro)
+    fallback.Name = "B4N_RaidFallback"
+    fallback.Position = UDim2.fromOffset(18,16)
+    fallback.Size = UDim2.new(1,-36,0,68)
+    fallback.BackgroundColor3 = THEME.accent
+    fallback.Text = "RAID PRO: erro na interface. Clique para abrir Raid Avancada."
+    fallback.TextColor3 = THEME.text
+    fallback.Font = Enum.Font.GothamBold
+    fallback.TextSize = 13
+    addCorner(fallback,12)
+    fallback.MouseButton1Click:Connect(function() b4nShowPage("Raids") end)
+end
 
 -- Dedicated Boost FPS page with real reversible Roblox rendering controls.
+local b4nBoostUiOkay, b4nBoostUiError = pcall(function()
 do
     local parent=pages.Boost
     local canvas=Instance.new("ScrollingFrame",parent)
@@ -6207,6 +6225,13 @@ do
             task.wait(0.9)
         end
     end)
+end
+end)
+if not b4nBoostUiOkay then
+    warn("[B4N HUB] Erro ao montar a tela de Otimizacao:", tostring(b4nBoostUiError))
+    local fallback=mkLbl(pages.Boost,UDim2.fromOffset(16,16),UDim2.new(1,-32,0,60),
+        "Falha ao carregar o Boost FPS. Os controles antigos continuam disponiveis em Configuracoes > AFK.",
+        THEME.amber,13,true,Enum.Font.GothamBold)
 end
 
 -- B4N HUB v0.6: Home dashboard powered by the existing state and game snapshot.
