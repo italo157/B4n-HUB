@@ -316,7 +316,7 @@ local state = {
 	unitSelectedUid = nil, unitFeedFruit = "auto", unitBulkRarities = { Common=true, Rare=true }, unitShinyGuard = true,
 	autoStatReroll = false, statLocks = {}, statTargetGrade = "S", lastStatTime = 0,
 	autoEquipBestBase = false, lastEquipCheck = 0,
-	dualTeamRaid = false, combatTeamIndex = 0, dropTeamIndex = 0, combatTeamIds = {}, dropTeamIds = {}, dualTeamBusy = false, dualTeamStatus = "Disabled",
+	dualTeamRaid = false, combatTeamIndex = 0, dropTeamIndex = 0, slotTeamIds = {}, combatTeamIds = {}, dropTeamIds = {}, dualTeamBusy = false, dualTeamStatus = "Disabled",
 	autoRaid = false, raidBaseId = "offered", raidTier = 1, raidAutoStart = true, raidAutoEngage = true, raidSafeWeepingBud = false, lastBudRetreatAt = 0,
 	raidPriority = {}, raidSelectedMaps = {}, raidNoOfferedMatch = false,
 	autoVoteBoons = true, autoReadyNextStage = true, boonPriority = getDefaultBoonPriority(),
@@ -358,7 +358,7 @@ local PERSIST_KEYS = {
 	"autoClaimRewards","autoChristmasGifts","rewardSources","autoSummon","summonBanner","summonCount","summonBooster","summonDelay","skipAnimation",
 	"stopSummonTargets","autoLockHigh","autoDismantle","dismantleRarities","traitUnitUid","traitSlot","targetTraits",
 	"traitSafetyGuard","traitPool","traitMinTokens","unitSelectedUid","unitFeedFruit","unitBulkRarities","unitShinyGuard","statLocks","statTargetGrade","autoEquipBestBase",
-	"dualTeamRaid","combatTeamIndex","dropTeamIndex","combatTeamIds","dropTeamIds","autoRaid","raidBaseId","raidTier","raidAutoStart","raidAutoEngage","raidSafeWeepingBud","raidPriority","raidSelectedMaps","raidWaitFallbackFarm","raidCooldownUnixEnd","taskPriority","autoVoteBoons","autoReadyNextStage","boonPriority","antiAfk",
+	"dualTeamRaid","combatTeamIndex","dropTeamIndex","slotTeamIds","combatTeamIds","dropTeamIds","autoRaid","raidBaseId","raidTier","raidAutoStart","raidAutoEngage","raidSafeWeepingBud","raidPriority","raidSelectedMaps","raidWaitFallbackFarm","raidCooldownUnixEnd","taskPriority","autoVoteBoons","autoReadyNextStage","boonPriority","antiAfk",
 	"autoTower","towerId","towerAutoStart","towerAutoEngage","towerAutoClaim",
 	"autoStage","stageMissionId","stageAutoStart","stageAutoEngage","autoSkipCutscenes","afterMatchVote",
 	"returnServerMode","savedServerPlaceId","savedServerJobId","savedServerIsPrivate","preRunPlaceId","preRunJobId","preRunIsPrivate","pendingPostRunReturn",
@@ -1581,37 +1581,57 @@ local function dualSavedTeams()
     end
     return out
 end
+-- Registered formation IDs take precedence over guessed saved-team keys.
+-- The index corresponds to the actual player team slot chosen in the UI.
+local function dualRegisteredSlot(index)
+    local pool = state.slotTeamIds
+    if type(pool) ~= "table" then return nil end
+    local ids = pool[tostring(index)] or pool[index]
+    if type(ids) == "table" and #ids > 0 then return ids end
+    return nil
+end
 local function dualSelectIds(kind)
     local index = tonumber(kind == "combat" and state.combatTeamIndex or state.dropTeamIndex) or 0
     if index >= 1 and index <= 5 then
-        return dualSavedTeams()[index]
+        return dualRegisteredSlot(index) or dualSavedTeams()[index]
     end
     return kind == "combat" and state.combatTeamIds or state.dropTeamIds
 end
 local function dualTeamChoices()
-    local teams, items = dualSavedTeams(), {}
-    for i=1,5 do
-        if teams[i] and #teams[i] > 0 then
-            table.insert(items, {label = "Equipe " .. i .. " (" .. #teams[i] .. " campeoes)", value = i})
+    local detected, choices = dualSavedTeams(), {}
+    for i = 1, 5 do
+        local ids = dualRegisteredSlot(i) or detected[i]
+        local label = "Equipe " .. i
+        if ids and #ids > 0 then
+            label = label .. " (" .. #ids .. " campeoes)"
+            if dualRegisteredSlot(i) then label = label .. " - registrada" end
+        else
+            label = label .. " - nao cadastrada"
         end
+        table.insert(choices, {label = label, value = i})
     end
-    if #items == 0 then
-        table.insert(items, {label = "Captura manual", value = 0})
-    end
-    return items
+    table.insert(choices, {label = "Equipe manual anterior", value = 0})
+    return choices
 end
 local function dualCapture(kind)
+    local index = tonumber(kind == "combat" and state.combatTeamIndex or state.dropTeamIndex) or 0
     local a = dualCurrent()
     if not a or #a == 0 then
-        state.dualTeamStatus = "Captura falhou: equipe equipada nao encontrada no cliente"
-        warn("[B4N] Equipe equipada indisponivel; nenhum preset foi alterado.")
+        state.dualTeamStatus = "Falha: equipe equipada nao encontrada (abra a tela de personagens)"
+        warn("[B4N HUB] Falha ao ler campeoes equipados; nada modificado.")
         return false
     end
-    if kind == "combat" then state.combatTeamIds = a else state.dropTeamIds = a end
-    local saved, reason = saveConfig()
-    state.dualTeamStatus = (saved and "Equipe capturada e salva: " or "Equipe capturada; erro ao salvar: ") .. kind .. " (" .. #a .. ")"
-    if not saved then warn("[B4N] Falha ao salvar:", tostring(reason)) end
-    return true
+    if kind == "combat" then state.combatTeamIds = dualCopy(a) else state.dropTeamIds = dualCopy(a) end
+    if index >= 1 and index <= 5 then
+        if type(state.slotTeamIds) ~= "table" then state.slotTeamIds = {} end
+        state.slotTeamIds[tostring(index)] = dualCopy(a)
+    end
+    local saved, err = saveConfig()
+    local name = kind == "combat" and "Combate" or "Drop"
+    local slotText = index >= 1 and index <= 5 and ("Equipe " .. index) or "equipe manual"
+    state.dualTeamStatus = name .. " = " .. slotText .. " | " .. #a .. " campeoes" .. (saved and " - salvo" or " - FALHA AO SALVAR")
+    if not saved then warn("[B4N HUB] Falha ao salvar formacao:", tostring(err)) end
+    return saved
 end
 local function dualSwitch(target)
     if type(target) ~= "table" or #target == 0 then return false, "Preset missing" end
@@ -4865,7 +4885,7 @@ do
     local dualCard = createCard(dualV, UDim2.fromOffset(0,0), UDim2.new(1,0,1,0), true)
     createToggleRow(dualCard, "Smart Raid: swap before opening chest", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,34), state.dualTeamRaid, THEME.green, function(v)
         state.dualTeamRaid = v
-        if v then state.dualTeamStatus = "Save BOTH presets from equipped team" end
+        if v then state.dualTeamStatus = "Confirme que as equipes selecionadas estao registradas" end
         saveConfig()
     end)
     createDropdown({ parent=dualCard, title="Equipe de combate", pos=UDim2.fromOffset(8,52), size=UDim2.new(1,-16,0,30), multi=false, stateKey="combatTeamIndex", getItems=dualTeamChoices, onToggle=function(v) state.combatTeamIndex=v saveConfig() end,
@@ -4878,22 +4898,23 @@ do
             local i=tonumber(state.dropTeamIndex) or 0
             return i > 0 and ("Equipe " .. i) or "Selecione equipe"
         end })
-    createPrimaryButton(dualCard, "Capturar atual como COMBATE (reserva)", UDim2.fromOffset(8,132), UDim2.new(1,-16,0,27), THEME.accent, function()
-        state.combatTeamIndex=0
+    createPrimaryButton(dualCard, "Registrar time EQUIPADO como COMBATE", UDim2.fromOffset(8,132), UDim2.new(1,-16,0,27), THEME.accent, function()
         dualCapture("combat")
     end)
-    createPrimaryButton(dualCard, "Capturar atual como DROP (reserva)", UDim2.fromOffset(8,166), UDim2.new(1,-16,0,27), THEME.green, function()
-        state.dropTeamIndex=0
+    createPrimaryButton(dualCard, "Registrar time EQUIPADO como DROP", UDim2.fromOffset(8,166), UDim2.new(1,-16,0,27), THEME.green, function()
         dualCapture("drop")
     end)
     local dualStatus = mkLbl(dualCard, UDim2.fromOffset(12,204), UDim2.new(1,-24,0,70), "Drop Team: waiting", THEME.muted, 12, true, Enum.Font.GothamSemibold)
     task.spawn(function()
         while dualStatus and dualStatus.Parent do
             pcall(function()
-                local available = dualSavedTeams()
-                local count = 0
-                for i=1,5 do if available[i] then count += 1 end end
-                dualStatus.Text = "Equipes salvas: " .. count .. "/5 | Combate: " .. tostring(state.combatTeamIndex) .. " | Drop: " .. tostring(state.dropTeamIndex) .. "\n" .. tostring(state.dualTeamStatus)
+                local c = dualSelectIds("combat")
+                local d = dualSelectIds("drop")
+                local ci = tonumber(state.combatTeamIndex) or 0
+                local di = tonumber(state.dropTeamIndex) or 0
+                local cTag = ci > 0 and ("#" .. ci) or "manual"
+                local dTag = di > 0 and ("#" .. di) or "manual"
+                dualStatus.Text = "Combate " .. cTag .. ": " .. (c and (#c .. " campeoes OK") or "NAO CADASTRADO") .. " | Drop " .. dTag .. ": " .. (d and (#d .. " campeoes OK") or "NAO CADASTRADO") .. "\n" .. tostring(state.dualTeamStatus)
             end)
             task.wait(0.5)
         end
