@@ -314,7 +314,6 @@ local state = {
     giftLastAttemptUnix = 0, giftActiveTickUnix=0, giftHandledTickUnix=0,
     giftAnnouncementWorlds={}, giftOriginWorld=nil,
     giftSweepWorlds={}, giftSweepIndex=0, giftSweepTick=0,
-    fpsVegetation = false, fpsGraySky = false,
     fpsHudEnabled = true,
 	rewardSources = { daily_bonus=true, holiday_calendar=true, milestones=true, season_pass=true, countdown_pack=true, free_store=true, discoveries=true, gifts=false },
 	lastRewardCheck = 0,
@@ -368,7 +367,7 @@ local PERSIST_KEYS = {
 	"autoOpenChests","openKeyChests","autoGetQuests","fullAutoQuest","includeDailyQuests","includeWeeklyQuests","includeStageQuests",
 	"autoClaimFinishedQuests","autoNpcTravel","questMap","selectedQuestlines","autoBoss","bossWorld","autoRepairGate",
 	"autoChallengeBoss","autoOpenChest","selectedMerchants","selectedMerchantItems","merchantItemQtys","autoBuyMerchants",
-	"autoClaimRewards","autoChristmasGifts","giftLastSpawnUnix","giftEventPending","giftBusyUntilUnix","giftCombatSnapshot","giftLastResult","giftRaidSamples","giftRaidAverageSec","giftRaidRunStartUnix","giftRaidMeasured","giftSafetyBufferSec","giftActiveTickUnix","giftHandledTickUnix","giftOriginWorld","fpsVegetation","fpsGraySky","fpsHudEnabled","rewardSources","autoSummon","summonBanner","summonCount","summonBooster","summonDelay","skipAnimation",
+	"autoClaimRewards","autoChristmasGifts","giftLastSpawnUnix","giftEventPending","giftBusyUntilUnix","giftCombatSnapshot","giftLastResult","giftRaidSamples","giftRaidAverageSec","giftRaidRunStartUnix","giftRaidMeasured","giftSafetyBufferSec","giftActiveTickUnix","giftHandledTickUnix","giftOriginWorld","fpsHudEnabled","rewardSources","autoSummon","summonBanner","summonCount","summonBooster","summonDelay","skipAnimation",
 	"stopSummonTargets","autoLockHigh","autoDismantle","dismantleRarities","traitUnitUid","traitSlot","targetTraits",
 	"traitSafetyGuard","traitPool","traitMinTokens","unitSelectedUid","unitFeedFruit","unitBulkRarities","unitShinyGuard","statLocks","statTargetGrade","autoEquipBestBase",
 	"dualTeamRaid","combatTeamIndex","dropTeamIndex","slotTeamIds","combatTeamIds","dropTeamIds","autoRaid","raidBaseId","raidTier","raidAutoStart","raidAutoEngage","raidSafeWeepingBud","raidPriority","raidSelectedMaps","raidWaitFallbackFarm","raidCooldownUnixEnd","taskPriority","autoVoteBoons","autoReadyNextStage","boonPriority","antiAfk",
@@ -4536,7 +4535,6 @@ end
 -- This never edits game remotes, hitboxes, character combat properties or server rewards.
 local B4N_FPS_LIGHTING = game:GetService("Lighting")
 local b4nFpsMemory = setmetatable({}, {__mode="k"})
-local b4nFpsCreatedAtmosphere = nil
 local b4nFpsHooks = {}
 local b4nFpsGeneration = 0
 local b4nFpsBusy = false
@@ -4560,56 +4558,13 @@ local function b4nFpsRestore()
         end
         b4nFpsMemory[obj] = nil
     end
-    if b4nFpsCreatedAtmosphere then
-        pcall(function() b4nFpsCreatedAtmosphere:Destroy() end)
-        b4nFpsCreatedAtmosphere=nil
-    end
 end
-local b4nFpsSkyFaces = {
-    "SkyboxBk","SkyboxDn","SkyboxFt","SkyboxLf","SkyboxRt","SkyboxUp"
-}
+-- B4N v1.3.6: Only optimize rendering properties that are ordinarily
+-- adjustable in-game. No foliage hiding, model transparency or sky overrides.
+-- Gray sky and grass distance are handled by allowed ClientAppSettings FastFlags,
+-- which must be applied before launching Roblox.
 local function b4nFpsApplyObject(obj)
     if not obj or not obj.Parent then return end
-    if state.fpsGraySky and obj:IsA("Clouds") then
-        b4nFpsKeep(obj,"Cover",0)
-    end
-    if state.fpsGraySky and obj:IsA("Sky") then
-        for _,face in ipairs(b4nFpsSkyFaces) do b4nFpsKeep(obj,face,"") end
-        b4nFpsKeep(obj,"CelestialBodiesShown",false)
-        b4nFpsKeep(obj,"StarCount",0)
-    end
-    if state.fpsGraySky and obj:IsA("Atmosphere") then
-        -- v1.3.3: sky-only desaturation. Keep atmospheric scattering faint
-        -- rather than coloring the entire map with heavy fog.
-        b4nFpsKeep(obj,"Color",Color3.fromRGB(183,183,183))
-        b4nFpsKeep(obj,"Density",0.08)
-        b4nFpsKeep(obj,"Haze",0)
-        b4nFpsKeep(obj,"Glare",0)
-        -- Never override Decay: it can desaturate distant world geometry.
-    end
-    if state.fpsVegetation then
-        if obj:IsA("Terrain") then
-            b4nFpsKeep(obj,"Decoration",false)
-            b4nFpsKeep(obj,"WaterWaveSize",0)
-            b4nFpsKeep(obj,"WaterWaveSpeed",0)
-            b4nFpsKeep(obj,"WaterReflectance",0)
-            b4nFpsKeep(obj,"WaterTransparency",1)
-        elseif obj:IsA("BasePart") then
-            local name=obj.Name:lower()
-            local foliage=name:find("leaf",1,true) or name:find("leaves",1,true)
-                or name:find("foliage",1,true) or name:find("bush",1,true)
-                or name:find("shrub",1,true) or name:find("grass",1,true)
-                or name:find("canopy",1,true)
-            if foliage then
-                local character=obj:FindFirstAncestorOfClass("Model")
-                local humanoid=character and character:FindFirstChildOfClass("Humanoid")
-                if not humanoid then
-                    b4nFpsKeep(obj,"LocalTransparencyModifier",1)
-                    b4nFpsKeep(obj,"CastShadow",false)
-                end
-            end
-        end
-    end
     if state.fpsTextures and (obj:IsA("Decal") or obj:IsA("Texture")) then
         b4nFpsKeep(obj, "Transparency", 1)
     end
@@ -4643,7 +4598,7 @@ local function b4nFpsDisconnect()
 end
 local function b4nFpsIsActive()
     return state.fpsTextures or state.fpsShadows or state.fpsParticles or state.fpsPostFX
-        or state.fpsMaterials or state.fpsVegetation or state.fpsGraySky
+        or state.fpsMaterials
 end
 local function b4nFpsRefresh()
     b4nFpsGeneration += 1
@@ -4655,27 +4610,6 @@ local function b4nFpsRefresh()
         return
     end
     if state.fpsShadows then b4nFpsKeep(B4N_FPS_LIGHTING, "GlobalShadows", false) end
-    if state.fpsGraySky then
-        -- Some maps do not provide Atmosphere. Create a client-side one so
-        -- the low-cost grey sky is always visible, then destroy it on restore.
-        local existingAtmosphere=nil
-        pcall(function() existingAtmosphere=B4N_FPS_LIGHTING:FindFirstChildOfClass("Atmosphere") end)
-        if not existingAtmosphere then
-            local ok, obj=pcall(function()
-                local created=Instance.new("Atmosphere")
-                created.Name="B4N_GreySky_Atmosphere"
-                created.Parent=B4N_FPS_LIGHTING
-                return created
-            end)
-            if ok and obj then
-                b4nFpsCreatedAtmosphere=obj
-                b4nFpsApplyObject(obj)
-            end
-        end
-        -- No FogColor/FogEnd/FogStart/Ambient/OutdoorAmbient edits:
-        -- these affect the WHOLE WORLD, not just the background sky.
-    end
-    if state.fpsVegetation then b4nFpsApplyObject(workspace.Terrain) end
     local processed = 0
     local function scan(tree)
         if generation ~= b4nFpsGeneration then return end
@@ -4712,8 +4646,6 @@ local function b4nFpsPreset(preset)
     state.fpsPreset = preset
     state.fpsTextures, state.fpsShadows, state.fpsParticles, state.fpsPostFX, state.fpsMaterials =
         values[1], values[2], values[3], values[4], values[5]
-    state.fpsVegetation = (preset=="Potato")
-    state.fpsGraySky = (preset=="Potato")
     b4nFpsRefresh()
     saveConfig()
 end
@@ -5233,7 +5165,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.5  |  NATAL ENTRE MUNDOS", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.6  |  FASTFLAGS PERMITIDAS", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -7040,9 +6972,7 @@ do
         {"Desativar sombras","fpsShadows"},
         {"Remover particulas, trails e beams","fpsParticles"},
         {"Desativar efeitos de pos-processamento","fpsPostFX"},
-        {"Simplificar materiais para Plastic","fpsMaterials"},
-        {"Ocultar folhas e vegetacao","fpsVegetation"},
-        {"Ceu cinza (modo extremo)","fpsGraySky"}
+        {"Simplificar materiais para Plastic","fpsMaterials"}
     }
     for i,row in ipairs(controls) do
         references[row[2]]=createToggleRow(effects,row[1],
@@ -7053,12 +6983,15 @@ do
             end)
     end
     local black=createToggleRow(effects,"Tela preta no farm (3D desligado)",
-        UDim2.fromOffset(13,44+7*47),UDim2.new(1,-26,0,39),
+        UDim2.fromOffset(13,44+5*47),UDim2.new(1,-26,0,39),
         state.afkBlackScreen,THEME.accentSoft,function(value)
             state.afkBlackScreen=value
             if state.applyAfkBlackScreen then state.applyAfkBlackScreen(value) end
             saveConfig()
         end)
+    mkLbl(effects,UDim2.fromOffset(16,340),UDim2.new(1,-32,0,58),
+        "Ceu cinza e distancia de grama: FastFlags permitidas no cliente.\nValem somente apos reiniciar o Roblox.",
+        THEME.muted,11,true)
     effects.Size=UDim2.new(1,-5,0,440)
     local footer=b4nNewPanel(canvas,"RESTAURACAO E STATUS",UDim2.new(0,0,0,0),734,UDim2.new(1,-5,0,0),194)
     local status=mkLbl(footer,UDim2.fromOffset(15,47),UDim2.new(1,-30,0,35),
