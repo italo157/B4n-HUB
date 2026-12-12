@@ -6195,6 +6195,10 @@ do
         THEME.accent,function()
             b4nFpsPreset("Off")
             for key,ref in pairs(references) do ref.setValue(false) end
+            state.afkBlackScreen = false
+            if state.applyAfkBlackScreen then state.applyAfkBlackScreen(false) end
+            black.setValue(false)
+            saveConfig()
             activeLbl.Text="Perfil ativo: Desligado"
         end)
     task.spawn(function()
