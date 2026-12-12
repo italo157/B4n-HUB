@@ -339,6 +339,8 @@ local state = {
 	pendingPostRunReturn = false, autoReturnPostRun = true, lastReturnAttempt = 0,
 	customReturnPending = false, customReturnAttemptAt = 0, customReturnFailed = false, customReturnFailedAt = 0,
 	autoExecuteOnTeleport = true, queuedTeleportHook = false, antiAfk = true, connections = {},
+    fpsPreset = "Off", fpsTextures = false, fpsShadows = false, fpsParticles = false,
+    fpsPostFX = false, fpsMaterials = false, fpsStatus = "Desativada",
 	configSubTab = "General", uiScale = 0, afkBlackScreen = false, afkSessionSeconds = 0,
 	afkEarnedGems = 0, afkEarnedGold = 0, afkEarnedMedals = 0,
 	afkLastGems = nil, afkLastGold = nil, afkLastMedals = nil,
@@ -362,7 +364,7 @@ local PERSIST_KEYS = {
 	"autoTower","towerId","towerAutoStart","towerAutoEngage","towerAutoClaim",
 	"autoStage","stageMissionId","stageAutoStart","stageAutoEngage","autoSkipCutscenes","afterMatchVote",
 	"returnServerMode","savedServerPlaceId","savedServerJobId","savedServerIsPrivate","preRunPlaceId","preRunJobId","preRunIsPrivate","pendingPostRunReturn",
-	"autoReturnPostRun","autoExecuteOnTeleport","afkBlackScreen","afkSessionSeconds","afkEarnedGems","afkEarnedGold","afkEarnedMedals","afkLastGems","afkLastGold","afkLastMedals","webhookEnabled","webhookRaidDrops","webhookUrl","lastWebhookUnix",
+	"autoReturnPostRun","autoExecuteOnTeleport","fpsPreset","fpsTextures","fpsShadows","fpsParticles","fpsPostFX","fpsMaterials","afkBlackScreen","afkSessionSeconds","afkEarnedGems","afkEarnedGold","afkEarnedMedals","afkLastGems","afkLastGold","afkLastMedals","webhookEnabled","webhookRaidDrops","webhookUrl","lastWebhookUnix",
 }
 
 local function saveConfig()
@@ -4008,6 +4010,135 @@ local function stepAutoRaidAndStage(statusLabel)
 	end
 end
 
+-- B4N FPS: optional reversible client-side rendering optimization.
+-- This never edits game remotes, hitboxes, character combat properties or server rewards.
+local B4N_FPS_LIGHTING = game:GetService("Lighting")
+local b4nFpsMemory = setmetatable({}, {__mode="k"})
+local b4nFpsHooks = {}
+local b4nFpsGeneration = 0
+local b4nFpsBusy = false
+local function b4nFpsKeep(obj, property, replacement)
+    if not obj or not obj.Parent then return end
+    local m = b4nFpsMemory[obj]
+    if not m then m = {} b4nFpsMemory[obj] = m end
+    if m[property] == nil then
+        local ok, original = pcall(function() return obj[property] end)
+        if not ok then return end
+        m[property] = original
+    end
+    pcall(function() obj[property] = replacement end)
+end
+local function b4nFpsRestore()
+    for obj, properties in pairs(b4nFpsMemory) do
+        if obj and obj.Parent then
+            for key, old in pairs(properties) do
+                pcall(function() obj[key] = old end)
+            end
+        end
+        b4nFpsMemory[obj] = nil
+    end
+end
+local function b4nFpsApplyObject(obj)
+    if not obj or not obj.Parent then return end
+    if state.fpsTextures and (obj:IsA("Decal") or obj:IsA("Texture")) then
+        b4nFpsKeep(obj, "Transparency", 1)
+    end
+    if state.fpsTextures and obj:IsA("SpecialMesh") then
+        b4nFpsKeep(obj, "TextureId", "")
+    end
+    if state.fpsTextures and obj:IsA("MeshPart") then
+        b4nFpsKeep(obj, "TextureID", "")
+    end
+    if state.fpsShadows and obj:IsA("BasePart") then
+        b4nFpsKeep(obj, "CastShadow", false)
+    end
+    if state.fpsMaterials and obj:IsA("BasePart") and not obj:IsA("Terrain") then
+        b4nFpsKeep(obj, "Material", Enum.Material.Plastic)
+        b4nFpsKeep(obj, "MaterialVariant", "")
+        b4nFpsKeep(obj, "Reflectance", 0)
+    end
+    if state.fpsParticles and (
+        obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+        or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles")
+    ) then
+        b4nFpsKeep(obj, "Enabled", false)
+    end
+    if state.fpsPostFX and obj:IsA("PostEffect") then
+        b4nFpsKeep(obj, "Enabled", false)
+    end
+end
+local function b4nFpsDisconnect()
+    for _, connection in ipairs(b4nFpsHooks) do pcall(function() connection:Disconnect() end) end
+    table.clear(b4nFpsHooks)
+end
+local function b4nFpsIsActive()
+    return state.fpsTextures or state.fpsShadows or state.fpsParticles or state.fpsPostFX or state.fpsMaterials
+end
+local function b4nFpsRefresh()
+    b4nFpsGeneration += 1
+    local generation = b4nFpsGeneration
+    b4nFpsDisconnect()
+    b4nFpsRestore()
+    if not b4nFpsIsActive() then
+        state.fpsStatus = "Graficos restaurados"
+        return
+    end
+    if state.fpsShadows then b4nFpsKeep(B4N_FPS_LIGHTING, "GlobalShadows", false) end
+    local processed = 0
+    local function scan(tree)
+        if generation ~= b4nFpsGeneration then return end
+        for _, instance in ipairs(tree:GetDescendants()) do
+            if generation ~= b4nFpsGeneration then return end
+            b4nFpsApplyObject(instance)
+            processed += 1
+            if processed % 400 == 0 then task.wait() end
+        end
+    end
+    task.spawn(function()
+        scan(workspace)
+        scan(B4N_FPS_LIGHTING)
+        if generation ~= b4nFpsGeneration then return end
+        table.insert(b4nFpsHooks, workspace.DescendantAdded:Connect(function(instance)
+            if generation == b4nFpsGeneration then b4nFpsApplyObject(instance) end
+        end))
+        table.insert(b4nFpsHooks, B4N_FPS_LIGHTING.DescendantAdded:Connect(function(instance)
+            if generation == b4nFpsGeneration then b4nFpsApplyObject(instance) end
+        end))
+        state.fpsStatus = "Otimizacao aplicada (" .. tostring(processed) .. " objetos verificados)"
+    end)
+    state.fpsStatus = "Aplicando otimizacao..."
+end
+local B4N_FPS_PRESETS = {
+    Off = {false,false,false,false,false},
+    Low = {false,true,false,true,false},
+    Medium = {false,true,true,true,false},
+    Hard = {true,true,true,true,false},
+    Potato = {true,true,true,true,true},
+}
+local function b4nFpsPreset(preset)
+    local values = B4N_FPS_PRESETS[preset] or B4N_FPS_PRESETS.Off
+    state.fpsPreset = preset
+    state.fpsTextures, state.fpsShadows, state.fpsParticles, state.fpsPostFX, state.fpsMaterials =
+        values[1], values[2], values[3], values[4], values[5]
+    b4nFpsRefresh()
+    saveConfig()
+end
+local function b4nFpsSetFlag(key, enabled)
+    state[key] = enabled == true
+    state.fpsPreset = "Custom"
+    b4nFpsRefresh()
+    saveConfig()
+end
+-- Restore only what this optimizer changed, preserving default controls.
+local function b4nFpsShutdown()
+    b4nFpsGeneration += 1
+    b4nFpsDisconnect()
+    b4nFpsRestore()
+end
+task.defer(function()
+    if b4nFpsIsActive() then b4nFpsRefresh() end
+end)
+
 -- ============================================================================
 -- B4N HUB: clean LN-style navigation, rounded controls, dark interface
 -- ============================================================================
@@ -4433,7 +4564,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.8  |  FECHAR SEM REABRIR", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.9  |  RAID PRO + BOOST FPS", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -4688,13 +4819,13 @@ local function createDropdown(opts)
 end
 
 local B4N_NAV_TITLES = {
-    Inicio = "Início", Farm = "Auto Farm", Quests = "Missões", World = "Teleportes",
+    Inicio = "Inicio", Farm = "Auto Farm", Quests = "Missoes", World = "Teleportes",
     Rewards = "Recompensas", Summon = "Invocações", Units = "Equipes e Personagens",
-    Raids = "Raids", Config = "Configurações"
+    RaidPro = "Raids", Raids = "Raids Avancadas", Boost = "Otimizacao", Config = "Configuracoes"
 }
 local B4N_NAV_ICONS = {
     Inicio = "⌂", Farm = "⚡", Quests = "✓", World = "◈",
-    Rewards = "✦", Summon = "✧", Units = "♧", Raids = "⚔", Config = "⚙"
+    Rewards = "✦", Summon = "✧", Units = "♧", RaidPro = "⚔", Raids = "◇", Boost = "⚡", Config = "⚙"
 }
 local pages, tabButtons, tabStrokes = {}, {}, {}
 local function createTab(name, order)
@@ -4722,14 +4853,18 @@ local function createTab(name, order)
 	return p
 end
 
+-- Existing Raid and subtab internals are preserved under a hidden advanced page.
+if state.activeTab == "Raids" then state.activeTab = "RaidPro" end
 createTab("Inicio",0)
 createTab("Farm",1) createTab("Quests",2) createTab("World",3) createTab("Rewards",4)
-createTab("Summon",5) createTab("Units",6) createTab("Raids",7) createTab("Config",8)
+createTab("Summon",5) createTab("Units",6)
+createTab("RaidPro",7) createTab("Raids",8) createTab("Boost",9) createTab("Config",10)
+tabButtons.Raids.Visible = false
 b4nSearchBox:GetPropertyChangedSignal("Text"):Connect(function()
     local typed = b4nSearchBox.Text:lower():gsub("^%s+", ""):gsub("%s+$", "")
     for key, button in pairs(tabButtons) do
         local title = (B4N_NAV_TITLES[key] or key):lower()
-        button.Visible = typed == "" or title:find(typed, 1, true) ~= nil or key:lower():find(typed, 1, true) ~= nil
+        button.Visible = key ~= "Raids" and (typed == "" or title:find(typed, 1, true) ~= nil or key:lower():find(typed, 1, true) ~= nil)
     end
 end)
 
@@ -5589,6 +5724,7 @@ glassBtn.MouseButton1Click:Connect(function()
 	uiTween(sidebar, 0.16, { BackgroundTransparency = highGlass and 0.42 or 0.28 })
 end)
 local function shutdownHub(shouldRetreat)
+    b4nFpsShutdown()
     -- Explicit close is permanent across teleport until the user runs B4N again.
     -- Persist selected task settings BEFORE clearing runtime-only flags.
     state.autoExecuteOnTeleport = false
@@ -5863,6 +5999,212 @@ function state.mainStep()
 				else cancelActiveTween() statusBadge.Text = "  Waiting for character..." end
 			end
 end
+-- B4N HUB v0.9: actual Raid Pro workspace, not just a recolored legacy UI.
+local function b4nShowPage(key)
+    closeActiveDropdown()
+    state.activeTab = key
+    for name, page in pairs(pages) do page.Visible = name == key end
+    for name, btn in pairs(tabButtons) do
+        local selected = name == key
+        btn.BackgroundColor3 = selected and THEME.accent or THEME.control
+        btn.BackgroundTransparency = selected and 0.06 or 0.70
+        btn.TextColor3 = selected and THEME.text or THEME.muted
+        btn.Font = selected and Enum.Font.GothamBold or Enum.Font.GothamSemibold
+    end
+    saveConfig()
+end
+local function b4nNewPanel(parent, title, x, y, w, h)
+    local p = Instance.new("Frame")
+    p.Position, p.Size = x, w
+    p.Position = UDim2.new(x.Scale, x.Offset, 0, y)
+    p.Size = UDim2.new(w.Scale, w.Offset, 0, h)
+    p.BackgroundColor3 = Color3.fromRGB(26, 22, 40)
+    p.BackgroundTransparency = 0.02
+    p.BorderSizePixel = 0
+    p.Parent = parent
+    addCorner(p, 13) addStroke(p, THEME.accentSoft, 0.68)
+    local head = Instance.new("Frame",p)
+    head.Size = UDim2.new(1,0,0,40)
+    head.BackgroundColor3 = Color3.fromRGB(38, 26, 59)
+    head.BackgroundTransparency = 0.05
+    head.BorderSizePixel = 0
+    addCorner(head, 12)
+    mkLbl(head,UDim2.fromOffset(13,0),UDim2.new(1,-25,1,0),title,THEME.text,14,false,Enum.Font.GothamBold)
+    local divider = Instance.new("Frame",p)
+    divider.Position = UDim2.fromOffset(0,40)
+    divider.Size = UDim2.new(1,0,0,1)
+    divider.BorderSizePixel=0
+    divider.BackgroundColor3=THEME.accent
+    divider.BackgroundTransparency=0.76
+    return p
+end
+local function b4nText(parent,text,x,y,w,h,size,color,font)
+    return mkLbl(parent,UDim2.fromOffset(x,y),UDim2.new(1,-w,0,h),text,color or THEME.text,size or 11,false,font or Enum.Font.GothamSemibold)
+end
+local function b4nDrop(parent,title,y,key,itemsFn,displayFn)
+    return createDropdown({
+        parent=parent,title=title,pos=UDim2.fromOffset(12,y),
+        size=UDim2.new(1,-24,0,34),multi=false,stateKey=key,
+        getItems=itemsFn,getDisplayText=displayFn,
+        onToggle=function(value) state[key]=value saveConfig() end,
+    })
+end
+do
+    local root = pages.RaidPro
+    local canvas = Instance.new("ScrollingFrame",root)
+    canvas.Name = "B4N_RaidPro"
+    canvas.Size = UDim2.new(1,0,1,0)
+    canvas.BackgroundTransparency=1
+    canvas.ScrollBarThickness=3
+    canvas.CanvasSize=UDim2.fromOffset(0,960)
+    local hero=Instance.new("Frame",canvas)
+    hero.Position,hero.Size=UDim2.fromOffset(0,0),UDim2.new(1,-4,0,85)
+    hero.BackgroundColor3=Color3.fromRGB(29,16,51)
+    hero.BackgroundTransparency=0
+    hero.BorderSizePixel=0
+    addCorner(hero,12) addStroke(hero,THEME.accentSoft,0.57)
+    b4nText(hero,"RAIDS  /  CENTRO DE CONTROLE",17,10,35,29,19,THEME.text,Enum.Font.GothamBold)
+    b4nText(hero,"Automatize as Raids, organize os times e acompanhe o ciclo.",17,46,35,22,11,THEME.muted)
+    local left=b4nNewPanel(canvas,"AUTO RAID",UDim2.new(0,0,0,0),96,UDim2.new(.5,-8,0,0),400)
+    local right=b4nNewPanel(canvas,"EQUIPE DE DROP",UDim2.new(.5,6,0,0),96,UDim2.new(.5,-10,0,0),400)
+    local raidStatus=mkLbl(left,UDim2.fromOffset(16,48),UDim2.new(1,-32,0,26),"Raid: aguardando",THEME.accentSoft,12,false,Enum.Font.GothamBold)
+    local toggleRaid=createToggleRow(left,"Auto Raid",UDim2.fromOffset(12,81),UDim2.new(1,-24,0,36),state.autoRaid,THEME.accentSoft,function(v)
+        state.autoRaid=v;saveConfig()
+    end)
+    b4nDrop(left,"Raid",124,"raidBaseId",getRaidChoices,function()
+        if state.raidBaseId=="offered" then return "Raid do dia (automatica)" end
+        local base=RaidRunConfig and RaidRunConfig.getBase and RaidRunConfig.getBase(state.raidBaseId)
+        return base and base.displayName or tostring(state.raidBaseId)
+    end)
+    b4nDrop(left,"Tier",164,"raidTier",getRaidTierChoices,function()
+        return "Tier "..tostring(state.raidTier)
+    end)
+    b4nDrop(left,"Depois de vencer",204,"afterMatchVote",function() return CHOICES.AFTER_MATCH_VOTE end,function()
+        return state.afterMatchVote=="retry" and "Repetir Raid" or state.afterMatchVote=="next" and "Proxima fase" or tostring(state.afterMatchVote)
+    end)
+    createToggleRow(left,"Iniciar lobby automaticamente",UDim2.fromOffset(12,250),UDim2.new(1,-24,0,33),state.raidAutoStart,THEME.accent,function(v)state.raidAutoStart=v;saveConfig()end)
+    createToggleRow(left,"Abrir baus da Raid",UDim2.fromOffset(12,291),UDim2.new(1,-24,0,33),state.autoOpenChests,THEME.accent,function(v)state.autoOpenChests=v;state.autoOpenChest=v;saveConfig()end)
+    createPrimaryButton(left,"Configuracoes avancadas da Raid",UDim2.fromOffset(12,342),UDim2.new(1,-24,0,43),THEME.control,function()
+        b4nShowPage("Raids")
+    end)
+
+    local dropStatus=mkLbl(right,UDim2.fromOffset(15,46),UDim2.new(1,-28,0,26),"Selecione os dois times",THEME.muted,11,false,Enum.Font.GothamSemibold)
+    b4nDrop(right,"Equipe de Combate",77,"combatTeamIndex",dualTeamChoices,function()
+        return (tonumber(state.combatTeamIndex) or 0)>0 and ("Equipe "..state.combatTeamIndex) or "Manual"
+    end)
+    b4nDrop(right,"Equipe de Drop",119,"dropTeamIndex",dualTeamChoices,function()
+        return (tonumber(state.dropTeamIndex) or 0)>0 and ("Equipe "..state.dropTeamIndex) or "Manual"
+    end)
+    createToggleRow(right,"Trocar para o time de drop antes do bau",UDim2.fromOffset(12,168),UDim2.new(1,-24,0,34),
+        state.dualTeamRaid,THEME.accentSoft,function(v)state.dualTeamRaid=v;saveConfig()end)
+    createPrimaryButton(right,"Registrar time equipado como COMBATE",
+        UDim2.fromOffset(12,211),UDim2.new(1,-24,0,32),THEME.control,function()dualCapture("combat")end)
+    createPrimaryButton(right,"Registrar time equipado como DROP",
+        UDim2.fromOffset(12,252),UDim2.new(1,-24,0,32),THEME.control,function()dualCapture("drop")end)
+    local teamHint=mkLbl(right,UDim2.fromOffset(13,293),UDim2.new(1,-26,0,87),
+        "1. Selecione Equipe 2, equipe-a no jogo e registre COMBATE.\n2. Equipe a 3 e registre DROP.\nO time e restaurado apos abrir o bau.",
+        THEME.muted,11,true,Enum.Font.GothamSemibold)
+
+    local stats=b4nNewPanel(canvas,"STATUS DA RAID",UDim2.new(0,0,0,0),509,UDim2.new(.5,-8,0,0),183)
+    local statusInfo=mkLbl(stats,UDim2.fromOffset(16,52),UDim2.new(1,-32,0,117),"",THEME.text,12,true)
+    local optim=b4nNewPanel(canvas,"BOOST FPS / OTIMIZACAO",UDim2.new(.5,6,0,0),509,UDim2.new(.5,-10,0,0),183)
+    mkLbl(optim,UDim2.fromOffset(15,53),UDim2.new(1,-30,0,44),
+        "Perfis Low, Medium, Hard e Potato.\nTexturas, sombras, particulas e efeitos.",
+        THEME.muted,11,true)
+    createPrimaryButton(optim,"Abrir Boost FPS",UDim2.fromOffset(14,119),UDim2.new(1,-28,0,43),
+        THEME.accent,function()b4nShowPage("Boost")end)
+    local future=b4nNewPanel(canvas,"MELHOR TIME INTELIGENTE  /  EM BREVE",
+        UDim2.new(0,0,0,0),707,UDim2.new(1,-5,0,0),105)
+    mkLbl(future,UDim2.fromOffset(16,50),UDim2.new(1,-32,0,41),
+        "Planejado: otimizar dano por Raid com vanguarda e cura obrigatorias.\nA logica sera implementada em outra etapa.",
+        THEME.muted,12,true)
+    task.spawn(function()
+        while state.running and canvas.Parent do
+            raidStatus.Text=state.autoRaid and "STATUS: RAID AUTOMATICA ATIVA" or "STATUS: RAID DESLIGADA"
+            local c=dualSelectIds("combat")
+            local d=dualSelectIds("drop")
+            dropStatus.Text=(c and "Combate OK" or "Combate nao configurado")..
+                "  |  "..(d and "Drop OK" or "Drop nao configurado")
+            local rem=math.max(0,math.floor((state.raidCooldownEnd or 0)-os.clock()))
+            statusInfo.Text="Raid: "..(state.autoRaid and "Ativa" or "Desligada")..
+                "\nTier selecionado: "..tostring(state.raidTier)..
+                "\nCooldown: "..(rem>0 and (tostring(rem).."s") or "Pronta")..
+                "\nTroca de time: "..(state.dualTeamRaid and "Ativa" or "Desligada")..
+                "\n"..tostring(state.dualTeamStatus or "")
+            task.wait(0.8)
+        end
+    end)
+end
+
+-- Dedicated Boost FPS page with real reversible Roblox rendering controls.
+do
+    local parent=pages.Boost
+    local canvas=Instance.new("ScrollingFrame",parent)
+    canvas.Name="B4N_BoostFPS"
+    canvas.Size=UDim2.new(1,0,1,0)
+    canvas.BackgroundTransparency=1
+    canvas.ScrollBarThickness=3
+    canvas.CanvasSize=UDim2.fromOffset(0,825)
+    local hero=b4nNewPanel(canvas,"BOOST FPS  /  CENTRAL DE OTIMIZACAO",
+        UDim2.new(0,0,0,0),0,UDim2.new(1,-5,0,0),104)
+    mkLbl(hero,UDim2.fromOffset(16,48),UDim2.new(1,-32,0,42),
+        "Otimizacao visual local e reversivel. Ideal para PCs fracos.\nNao altera rede, servidores, drops nem hitboxes.",
+        THEME.muted,11,true)
+    local modes=b4nNewPanel(canvas,"ESCOLHA UM PERFIL",UDim2.new(0,0,0,0),117,UDim2.new(1,-5,0,0),151)
+    local presets={{"Desligado","Off"},{"Low","Low"},{"Medium","Medium"},{"Hard","Hard"},{"POTATO","Potato"}}
+    local activeLbl=mkLbl(modes,UDim2.fromOffset(12,48),UDim2.new(1,-24,0,21),
+        "Perfil ativo: "..tostring(state.fpsPreset),THEME.accentSoft,12,false,Enum.Font.GothamBold)
+    local references={}
+    for i,entry in ipairs(presets) do
+        createPrimaryButton(modes,entry[1],UDim2.new((i-1)/5,8,0,83),
+            UDim2.new(0.2,-16,0,50),entry[2]=="Potato" and THEME.accent or THEME.control,
+            function()
+                b4nFpsPreset(entry[2])
+                for key,ref in pairs(references) do ref.setValue(state[key] == true) end
+                activeLbl.Text="Perfil ativo: "..entry[1]
+            end)
+    end
+    local effects=b4nNewPanel(canvas,"CONTROLES INDIVIDUAIS",UDim2.new(0,0,0,0),282,UDim2.new(1,-5,0,0),293)
+    local controls={
+        {"Remover texturas e decals","fpsTextures"},
+        {"Desativar sombras","fpsShadows"},
+        {"Remover particulas, trails e beams","fpsParticles"},
+        {"Desativar efeitos de pos-processamento","fpsPostFX"},
+        {"Simplificar materiais para Plastic","fpsMaterials"}
+    }
+    for i,row in ipairs(controls) do
+        references[row[2]]=createToggleRow(effects,row[1],
+            UDim2.fromOffset(13,44+(i-1)*47),UDim2.new(1,-26,0,39),
+            state[row[2]],THEME.accentSoft,function(value)
+                b4nFpsSetFlag(row[2],value)
+                activeLbl.Text="Perfil ativo: Personalizado"
+            end)
+    end
+    local black=createToggleRow(effects,"Tela preta no farm (3D desligado)",
+        UDim2.fromOffset(13,44+5*47),UDim2.new(1,-26,0,39),
+        state.afkBlackScreen,THEME.accentSoft,function(value)
+            state.afkBlackScreen=value
+            if state.applyAfkBlackScreen then state.applyAfkBlackScreen(value) end
+            saveConfig()
+        end)
+    effects.Size=UDim2.new(1,-5,0,340)
+    local footer=b4nNewPanel(canvas,"RESTAURACAO E STATUS",UDim2.new(0,0,0,0),638,UDim2.new(1,-5,0,0),159)
+    local status=mkLbl(footer,UDim2.fromOffset(15,47),UDim2.new(1,-30,0,35),
+        tostring(state.fpsStatus),THEME.muted,12,true)
+    createPrimaryButton(footer,"RESTAURAR GRAFICOS",UDim2.fromOffset(15,101),UDim2.new(1,-30,0,43),
+        THEME.accent,function()
+            b4nFpsPreset("Off")
+            for key,ref in pairs(references) do ref.setValue(false) end
+            activeLbl.Text="Perfil ativo: Desligado"
+        end)
+    task.spawn(function()
+        while state.running and canvas.Parent do
+            status.Text=tostring(state.fpsStatus)
+            task.wait(0.9)
+        end
+    end)
+end
+
 -- B4N HUB v0.6: Home dashboard powered by the existing state and game snapshot.
 do
     local home = pages.Inicio
@@ -5905,7 +6247,7 @@ do
             button.TextColor3 = selected and THEME.text or THEME.muted
         end
     end
-    local buttons={{"Auto Raid","Raids"},{"Farm Automatico","Farm"},{"Gerenciar Equipes","Units"},{"Configuracoes","Config"}}
+    local buttons={{"Auto Raid","RaidPro"},{"Farm Automatico","Farm"},{"Gerenciar Equipes","Units"},{"Boost FPS","Boost"}}
     for i, pair in ipairs(buttons) do
         local b = createPrimaryButton(quick,pair[1],
             UDim2.new(0.5*((i-1)%2),10,0,57+math.floor((i-1)/2)*60),
