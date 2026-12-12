@@ -331,6 +331,8 @@ local state = {
 		autoFarm = "Auto Farm",
 	},
 	autoTower = false, towerId = "infinite", towerAutoStart = true, towerAutoEngage = true, towerAutoClaim = true,
+    towerElementalDrop = false, towerElementalDropStatus = "Desativado",
+    elementalTowerClaimBusy = false, elementalTowerClaimComplete = false,
 	pendingTowerResult = nil, lastTowerAction = 0,
 	autoStage = false, stageMissionId = "alien_rescue", stageAutoStart = true, stageAutoEngage = true,
 	autoSkipCutscenes = true, afterMatchVote = "retry", lastCutsceneSkip = 0,
@@ -361,7 +363,7 @@ local PERSIST_KEYS = {
 	"stopSummonTargets","autoLockHigh","autoDismantle","dismantleRarities","traitUnitUid","traitSlot","targetTraits",
 	"traitSafetyGuard","traitPool","traitMinTokens","unitSelectedUid","unitFeedFruit","unitBulkRarities","unitShinyGuard","statLocks","statTargetGrade","autoEquipBestBase",
 	"dualTeamRaid","combatTeamIndex","dropTeamIndex","slotTeamIds","combatTeamIds","dropTeamIds","autoRaid","raidBaseId","raidTier","raidAutoStart","raidAutoEngage","raidSafeWeepingBud","raidPriority","raidSelectedMaps","raidWaitFallbackFarm","raidCooldownUnixEnd","taskPriority","autoVoteBoons","autoReadyNextStage","boonPriority","antiAfk",
-	"autoTower","towerId","towerAutoStart","towerAutoEngage","towerAutoClaim",
+	"autoTower","towerId","towerAutoStart","towerAutoEngage","towerAutoClaim","towerElementalDrop",
 	"autoStage","stageMissionId","stageAutoStart","stageAutoEngage","autoSkipCutscenes","afterMatchVote",
 	"returnServerMode","savedServerPlaceId","savedServerJobId","savedServerIsPrivate","preRunPlaceId","preRunJobId","preRunIsPrivate","pendingPostRunReturn",
 	"autoReturnPostRun","autoExecuteOnTeleport","fpsPreset","fpsTextures","fpsShadows","fpsParticles","fpsPostFX","fpsMaterials","afkBlackScreen","afkSessionSeconds","afkEarnedGems","afkEarnedGold","afkEarnedMedals","afkLastGems","afkLastGold","afkLastMedals","webhookEnabled","webhookRaidDrops","webhookUrl","lastWebhookUnix",
@@ -1478,11 +1480,19 @@ do
 		end
 		local tr = net:FindFirstChild("Tower_Result")
 		if tr and tr:IsA("RemoteEvent") then
-			table.insert(state.connections, tr.OnClientEvent:Connect(function(res) state.pendingTowerResult = res end))
+			table.insert(state.connections, tr.OnClientEvent:Connect(function(res)
+                state.pendingTowerResult = res
+                state.elementalTowerClaimComplete = false
+            end))
 		end
 		local rr = net:FindFirstChild("Gamemode_RunReset")
 		if rr and rr:IsA("RemoteEvent") then
-			table.insert(state.connections, rr.OnClientEvent:Connect(function() state.pendingTowerResult = nil state.raidRunDrops = {} end))
+			table.insert(state.connections, rr.OnClientEvent:Connect(function()
+                state.pendingTowerResult = nil
+                state.raidRunDrops = {}
+                state.elementalTowerClaimComplete = false
+                state.elementalTowerClaimBusy = false
+            end))
 		end
 		local dr = net:FindFirstChild("Departure_Refused")
 		if dr and dr:IsA("RemoteEvent") then
@@ -3854,20 +3864,59 @@ local function stepAutoRaidAndStage(statusLabel)
 		return
 	end
 	if gm == "tower" and state.autoTower then
-		if state.towerAutoClaim and state.dismissResourcesGetPopup(statusLabel) then return end
-		if state.pendingTowerResult and state.towerAutoClaim and type(state.pendingTowerResult) == "table" and state.pendingTowerResult.runId then
-			local tc = ReplicatedStorage:FindFirstChild("Network") and ReplicatedStorage.Network:FindFirstChild("Tower_Claim")
-			if tc then
-				local rid = state.pendingTowerResult.runId
-				state.pendingTowerResult = nil
-				pcall(function() tc:InvokeServer(rid) end)
-				if statusLabel then pcall(function() statusLabel.Text = "  [Tower] Claimed floor rewards" end) end
-				task.delay(0.6, function()
-					if state.running and state.towerAutoClaim then state.dismissResourcesGetPopup(statusLabel) end
-				end)
-			end
-			return
-		end
+        local elementalDropMode = state.towerElementalDrop == true and state.towerId == "elemental"
+        -- Elemental only: keep reward UI until the drop formation is confirmed.
+        -- Infinite tower retains the exact original automatic-claim behavior.
+        if state.towerAutoClaim and (not elementalDropMode or state.elementalTowerClaimComplete) then
+            if state.dismissResourcesGetPopup(statusLabel) then return end
+        end
+        if state.pendingTowerResult and state.towerAutoClaim and type(state.pendingTowerResult) == "table" and state.pendingTowerResult.runId then
+            if state.elementalTowerClaimBusy then return end
+            local tc = ReplicatedStorage:FindFirstChild("Network") and ReplicatedStorage.Network:FindFirstChild("Tower_Claim")
+            if tc then
+                state.elementalTowerClaimBusy = true
+                local rid = state.pendingTowerResult.runId
+                if elementalDropMode then
+                    local ids = dualSelectIds("drop")
+                    if type(ids) ~= "table" or #ids == 0 then
+                        state.towerElementalDropStatus = "Time de Drop nao registrado. Recompensa aguardando."
+                        state.autoTower = false
+                        state.elementalTowerClaimBusy = false
+                        if statusLabel then statusLabel.Text = "  [Torre Elemental] Time de Drop ausente; resgate pausado" end
+                        return
+                    end
+                    state.towerElementalDropStatus = "Equipando time de Drop antes do resgate..."
+                    local switched, why = dualSwitch(ids)
+                    if not switched or not dualSame(dualCurrent(), ids) then
+                        state.towerElementalDropStatus = "Troca falhou: " .. tostring(why or "equipe nao confirmada")
+                        state.autoTower = false
+                        state.elementalTowerClaimBusy = false
+                        if statusLabel then statusLabel.Text = "  [Torre Elemental] Troca nao confirmada; resgate pausado" end
+                        return
+                    end
+                    state.towerElementalDropStatus = "Time de Drop confirmado; resgatando..."
+                end
+                -- Reuse existing claim remote and runId; no chest logic for tower.
+                local okClaim, result = pcall(function() return tc:InvokeServer(rid) end)
+                state.elementalTowerClaimBusy = false
+                if okClaim and result ~= false then
+                    state.pendingTowerResult = nil
+                    state.elementalTowerClaimComplete = true
+                    if elementalDropMode then
+                        state.towerElementalDropStatus = "Recompensas resgatadas com time de Drop. Sem restaurar time."
+                    end
+                    if statusLabel then statusLabel.Text = "  [Tower] Claimed floor rewards" end
+                    task.delay(0.6, function()
+                        if state.running and state.towerAutoClaim then state.dismissResourcesGetPopup(statusLabel) end
+                    end)
+                else
+                    state.towerElementalDropStatus = "Falha no resgate: " .. tostring(result)
+                    if elementalDropMode then state.autoTower = false end
+                    if statusLabel then statusLabel.Text = "  [Tower] Claim failed - reward pending" end
+                end
+            end
+            return
+        end
 		if state.towerAutoEngage then
 			local _, _, hrp = getCharacterParts()
 			if hrp then local t = findNearestInstanceEnemy(hrp.Position) if t then engageWaveEnemy(t, statusLabel, "[Tower]") end end
@@ -4001,6 +4050,8 @@ local function stepAutoRaidAndStage(statusLabel)
 			if ts and (os.clock() - state.lastTowerAction) >= 4 then
 				state.lastTowerAction = os.clock()
 				state.pendingTowerResult = nil
+                state.elementalTowerClaimComplete = false
+                state.elementalTowerClaimBusy = false
 				recordPreRunServer()
 				if statusLabel then pcall(function() statusLabel.Text = "  [Tower] Starting " .. tostring(state.towerId) end) end
 				pcall(function() ts:InvokeServer(state.towerId) end)
@@ -4564,7 +4615,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.0  |  RAID PRO + BOOST FPS", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.1  |  TORRE ELEMENTAL DROP", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -5106,6 +5157,17 @@ do
 	local svV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Server", "Server", 5, 6, state.raidsSubTab, function(k) state.raidsSubTab=k end)
 
     local dualV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Drop Team", "Drop Team", 6, 6, state.raidsSubTab, function(k) state.raidsSubTab=k end)
+    state.openTowerSettings = function()
+        state.raidsSubTab = "Tower"
+        for k, view in pairs(raidSubViews) do view.Visible = k == "Tower" end
+        for k, button in pairs(raidSubBtns) do
+            local active = k == "Tower"
+            button.BackgroundColor3 = active and THEME.accent or THEME.card
+            button.BackgroundTransparency = active and 0.10 or 0.28
+            button.TextColor3 = active and THEME.text or THEME.muted
+        end
+        saveConfig()
+    end
     local dualCard = createCard(dualV, UDim2.fromOffset(0,0), UDim2.new(1,0,1,0), true)
     createToggleRow(dualCard, "Smart Raid: swap before opening chest", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,34), state.dualTeamRaid, THEME.green, function(v)
         state.dualTeamRaid = v
@@ -5231,6 +5293,33 @@ do
 		createToggleRow(twR, "Auto-Start Tower", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,30), state.towerAutoStart, THEME.green, function(v) state.towerAutoStart=v end)
 		createToggleRow(twR, "Auto-Engage Waves & TP", UDim2.fromOffset(8,44), UDim2.new(1,-16,0,30), state.towerAutoEngage, THEME.green, function(v) state.towerAutoEngage=v end)
 		createToggleRow(twR, "Auto-Claim On Result", UDim2.fromOffset(8,80), UDim2.new(1,-16,0,30), state.towerAutoClaim, THEME.green, function(v) state.towerAutoClaim=v end)
+        createToggleRow(twR, "Torre Elemental: usar time de Drop antes do resgate",
+            UDim2.fromOffset(8,121), UDim2.new(1,-16,0,38), state.towerElementalDrop, THEME.accentSoft, function(v)
+                state.towerElementalDrop=v
+                state.towerElementalDropStatus = v and "Aguardando resultado da Torre Elemental" or "Desativado"
+                saveConfig()
+            end)
+        createDropdown({parent=twL,title="Time de Drop",pos=UDim2.fromOffset(8,85),
+            size=UDim2.new(1,-16,0,31),multi=false,stateKey="dropTeamIndex",
+            getItems=dualTeamChoices,
+            onToggle=function(v)state.dropTeamIndex=v;saveConfig()end,
+            getDisplayText=function()
+                local n=tonumber(state.dropTeamIndex) or 0
+                return n>0 and ("Equipe "..n) or "Time manual"
+            end})
+        createPrimaryButton(twL,"Registrar time EQUIPADO como Drop",
+            UDim2.fromOffset(8,126),UDim2.new(1,-16,0,32),THEME.accent,
+            function() dualCapture("drop") end)
+        local elementalStatus=mkLbl(twL,UDim2.fromOffset(10,172),UDim2.new(1,-20,0,90),
+            "Aguardando Torre Elemental",THEME.muted,11,true,Enum.Font.GothamSemibold)
+        task.spawn(function()
+            while state.running and elementalStatus.Parent do
+                elementalStatus.Text = "Torre Elemental: "..tostring(state.towerElementalDropStatus or "Aguardando")..
+                    "\nTime de Drop: "..(dualSelectIds("drop") and "registrado" or "NAO registrado")..
+                    "\nTorre Infinita: sem alteracoes"
+                task.wait(1.0)
+            end
+        end)
 	end
 
 	do
@@ -5798,7 +5887,15 @@ function state.fastStep()
 	if not state.running then return end
 	if state.restoreIdentity then state.restoreIdentity() end
 	if state.skipAnimation and state.autoSummon then dismissBannerCutsceneOverlay() end
-	if state.towerAutoClaim then state.dismissResourcesGetPopup(statusBadge) end
+    -- Fast loop must not dismiss the Elemental Tower rewards before team switch.
+    local holdElementalPopup = state.towerElementalDrop == true
+        and state.towerId == "elemental"
+        and (workspace:GetAttribute("GamemodeId") or "") == "tower"
+        and state.pendingTowerResult ~= nil
+        and not state.elementalTowerClaimComplete
+    if state.towerAutoClaim and not holdElementalPopup then
+        state.dismissResourcesGetPopup(statusBadge)
+    end
 	if state.autoSummon and (os.clock() - state.lastSummonTime) >= state.summonDelay then state.lastSummonTime = os.clock() runOneSummon(statusBadge) end
 	if state.autoTraitReroll and not state._traitBusy and (os.clock() - state.lastTraitTime) >= 0.18 then
 		state.lastTraitTime = os.clock()
@@ -6058,7 +6155,7 @@ do
     canvas.Size = UDim2.new(1,0,1,0)
     canvas.BackgroundTransparency=1
     canvas.ScrollBarThickness=3
-    canvas.CanvasSize=UDim2.fromOffset(0,960)
+    canvas.CanvasSize=UDim2.fromOffset(0,1005)
     local hero=Instance.new("Frame",canvas)
     hero.Position,hero.Size=UDim2.fromOffset(0,0),UDim2.new(1,-4,0,85)
     hero.BackgroundColor3=Color3.fromRGB(29,16,51)
@@ -6115,8 +6212,18 @@ do
         THEME.muted,11,true)
     createPrimaryButton(optim,"Abrir Boost FPS",UDim2.fromOffset(14,119),UDim2.new(1,-28,0,43),
         THEME.accent,function()b4nShowPage("Boost")end)
+    local towerPanel=b4nNewPanel(canvas,"TORRE ELEMENTAL  /  TIME DE DROP",
+        UDim2.new(0,0,0,0),707,UDim2.new(1,-5,0,0),120)
+    mkLbl(towerPanel,UDim2.fromOffset(16,46),UDim2.new(1,-32,0,24),
+        "Usa a equipe de Drop registrada antes do resgate; nao interfere na Torre Infinita.",THEME.muted,11,false)
+    createPrimaryButton(towerPanel,"Configurar Torre Elemental",
+        UDim2.fromOffset(15,74),UDim2.new(1,-30,0,34),THEME.accent,
+        function()
+            if state.openTowerSettings then state.openTowerSettings() end
+            b4nShowPage("Raids")
+        end)
     local future=b4nNewPanel(canvas,"MELHOR TIME INTELIGENTE  /  EM BREVE",
-        UDim2.new(0,0,0,0),707,UDim2.new(1,-5,0,0),105)
+        UDim2.new(0,0,0,0),839,UDim2.new(1,-5,0,0),105)
     mkLbl(future,UDim2.fromOffset(16,50),UDim2.new(1,-32,0,41),
         "Planejado: otimizar dano por Raid com vanguarda e cura obrigatorias.\nA logica sera implementada em outra etapa.",
         THEME.muted,12,true)
