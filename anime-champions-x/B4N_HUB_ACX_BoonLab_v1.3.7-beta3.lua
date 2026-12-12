@@ -39,9 +39,36 @@ local function b4nFindRunningGui()
 end
 local b4nAlreadyRunning = b4nFindRunningGui()
 if b4nAlreadyRunning then
-    pcall(function() b4nAlreadyRunning.Enabled = true end)
-    print("[B4N HUB] Painel ja aberto; execucao duplicada ignorada (farm preservado).")
-    return
+    -- A single ScreenGui is not enough: an existing panel might be minimized, hidden or offscreen.
+    local frame = b4nAlreadyRunning:FindFirstChild("MainFrame")
+    if frame and frame:IsA("GuiObject") then
+        local restored=false
+        if type(b4nBootEnv.__ACX_SHOW_PANEL) == "function" then
+            local ok, response=pcall(b4nBootEnv.__ACX_SHOW_PANEL)
+            restored=ok and response==true
+        end
+        if not restored then
+            pcall(function()
+                b4nAlreadyRunning.Enabled=true
+                b4nAlreadyRunning.DisplayOrder=100000
+                frame.Visible=true
+                frame.AnchorPoint=Vector2.new(0.5,0.5)
+                frame.Position=UDim2.fromScale(0.5,0.5)
+                local float=b4nAlreadyRunning:FindFirstChild("B4N_HUB_Toggle")
+                if float then float.Visible=false end
+            end)
+        end
+        print("[B4N HUB] Painel restaurado na tela; farm existente preservado.")
+        return
+    end
+    -- When GUI construction is still in progress, do not start another instance.
+    if type(b4nBootEnv.__B4N_HUB_BOOT_AT)=="number"
+       and os.clock()-b4nBootEnv.__B4N_HUB_BOOT_AT<20 then
+        print("[B4N HUB] Painel ainda abrindo; aguarde renderizacao do jogo.")
+        return
+    end
+    -- Old/corrupted placeholder without a main window: remove and let a new instance boot.
+    pcall(function() b4nAlreadyRunning:Destroy() end)
 end
 local b4nNow = os.clock()
 if type(b4nBootEnv.__B4N_HUB_BOOT_AT) == "number"
@@ -6567,6 +6594,16 @@ local function b4nSetMinimized(value)
     mainFrame.Visible = not minimized
     mobileToggleBtn.Visible = minimized
 end
+-- Called by repeated Execute clicks: show the existing window without restarting any task.
+b4nBootEnv.__ACX_SHOW_PANEL = function()
+    if not state.running or not screenGui or not screenGui.Parent then return false end
+    screenGui.Enabled = true
+    screenGui.DisplayOrder = 100000
+    mainFrame.AnchorPoint = Vector2.new(0.5,0.5)
+    mainFrame.Position = UDim2.fromScale(0.5,0.5)
+    b4nSetMinimized(false)
+    return mainFrame.Visible and screenGui.Enabled
+end
 minBtn.MouseButton1Click:Connect(function()
     b4nSetMinimized(true)
 end)
@@ -6584,6 +6621,8 @@ local function shutdownHub(shouldRetreat)
     if not saved then warn("[B4N HUB] Nao salvou cancelamento de autoexecucao:", tostring(saveErr)) end
     local env = (getgenv and getgenv()) or _G
     env.__B4N_TP_KEY = nil
+    env.__ACX_SHOW_PANEL = nil
+    env.__B4N_HUB_BOOT_AT = nil
 	closeActiveDropdown() state.running=false state.autoFarm=false state.fullAutoQuest=false state.autoGetQuests=false
 	state.autoBoss=false state.autoSummon=false state.autoTraitReroll=false state.autoStatReroll=false state.autoEquipBestBase=false state.autoRaid=false state.autoStage=false state.autoTower=false
 	if state.applyAfkBlackScreen then state.applyAfkBlackScreen(false) end
