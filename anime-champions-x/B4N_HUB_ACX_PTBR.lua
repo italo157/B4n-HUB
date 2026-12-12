@@ -338,7 +338,7 @@ local state = {
 	preRunPlaceId = 0, preRunJobId = "", preRunIsPrivate = false,
 	pendingPostRunReturn = false, autoReturnPostRun = true, lastReturnAttempt = 0,
 	customReturnPending = false, customReturnAttemptAt = 0, customReturnFailed = false, customReturnFailedAt = 0,
-	autoExecuteOnTeleport = false, queuedTeleportHook = false, antiAfk = true, connections = {},
+	autoExecuteOnTeleport = true, queuedTeleportHook = false, antiAfk = true, connections = {},
 	configSubTab = "General", uiScale = 0, afkBlackScreen = false, afkSessionSeconds = 0,
 	afkEarnedGems = 0, afkEarnedGold = 0, afkEarnedMedals = 0,
 	afkLastGems = nil, afkLastGold = nil, afkLastMedals = nil,
@@ -558,46 +558,72 @@ do
 	end)
 end
 
+-- B4N HUB: reload THIS hub after teleport, never ACX Studio upstream.
+-- Queue prior to departure; persisted state is restored in the destination.
+local B4N_ONLINE_URL = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/B4N_HUB_ACX_PTBR.lua"
+local B4N_QUEUE_BODY = [[
+task.spawn(function()
+    if not game:IsLoaded() then game.Loaded:Wait() end
+    local Players = game:GetService("Players")
+    local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
+    if not player.Character then player.CharacterAdded:Wait() end
+    task.wait(1)
+    local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/B4N_HUB_ACX_PTBR.lua"
+    local ok, body = pcall(function() return game:HttpGet(url) end)
+    if not ok or type(body) ~= "string" or #body < 1000 then
+        warn("[B4N HUB] Falha ao baixar script apos teleportar.", tostring(body))
+        return
+    end
+    local loaded, func = pcall(loadstring, body)
+    if not loaded or type(func) ~= "function" then
+        warn("[B4N HUB] Falha ao carregar script apos teleportar.")
+        return
+    end
+    local ran, why = pcall(func)
+    if not ran then warn("[B4N HUB] Falha ao executar script apos teleportar: ", tostring(why)) end
+end)
+]]
 local function queueTeleportReload()
-	local qFunc = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
-	if not qFunc then return false end
-	local env = (getgenv and getgenv()) or _G
-	local key = tostring(game.PlaceId) .. ":" .. tostring(game.JobId)
-	if env.__ACX_TP_KEY == key then return true end
-	env.__ACX_TP_KEY = key
-	return pcall(qFunc, [[task.spawn(function()
-		repeat task.wait(0.25) until game:IsLoaded()
-		local lp = game:GetService("Players").LocalPlayer or game:GetService("Players").PlayerAdded:Wait()
-		if not lp.Character then lp.CharacterAdded:Wait() end
-		task.wait(1.0)
-		local src = nil
-		if isfile and readfile and isfile("ACXStudio/autofarm_main.luau") then
-			src = readfile("ACXStudio/autofarm_main.luau")
-		else
-			local okH, body = pcall(function()
-				return game:HttpGet("https://raw.githubusercontent.com/zck1412/Anime-Champ/refs/heads/main/autofarm_main.luau")
-			end)
-			if okH and type(body) == "string" and #body > 100 then src = body end
-		end
-		if src then
-			local fn = loadstring(src)
-			if fn then pcall(fn) end
-		end
-	end)]])
+    local qFunc = queue_on_teleport or queueonteleport
+    if type(qFunc) ~= "function" and type(syn) == "table" then qFunc = syn.queue_on_teleport end
+    if type(qFunc) ~= "function" and type(fluxus) == "table" then qFunc = fluxus.queue_on_teleport end
+    if type(qFunc) ~= "function" then
+        state.teleportResumeStatus = "Executor sem queue_on_teleport"
+        return false
+    end
+    local env = (getgenv and getgenv()) or _G
+    local key = tostring(game.PlaceId) .. ":" .. tostring(game.JobId)
+    if env.__B4N_TP_KEY == key then return true end
+    local ok, err = pcall(qFunc, B4N_QUEUE_BODY)
+    if not ok then
+        state.teleportResumeStatus = "Falha ao preparar recarga: " .. tostring(err)
+        warn("[B4N HUB]", state.teleportResumeStatus)
+        return false
+    end
+    env.__B4N_TP_KEY = key
+    state.teleportResumeStatus = "Recarga automatica preparada"
+    return true
 end
 
 local function syncAutoExecuteSetup()
-	saveConfig()
-	if state.autoExecuteOnTeleport and not state.queuedTeleportHook then
-		state.queuedTeleportHook = true
-		queueTeleportReload()
-		table.insert(state.connections, LocalPlayer.OnTeleport:Connect(function()
-			saveConfig()
-			if state.autoExecuteOnTeleport then queueTeleportReload() end
-		end))
-	end
+    local ok, err = saveConfig()
+    if not ok then warn("[B4N HUB] Config nao salva antes do teleport:", tostring(err)) end
+    if not state.queuedTeleportHook then
+        state.queuedTeleportHook = true
+        table.insert(state.connections, LocalPlayer.OnTeleport:Connect(function(teleportState)
+            if teleportState == Enum.TeleportState.Started then
+                saveConfig()
+                if state.autoExecuteOnTeleport then queueTeleportReload() end
+            end
+        end))
+    end
+    if state.autoExecuteOnTeleport then queueTeleportReload() end
 end
-if state.autoExecuteOnTeleport then task.defer(syncAutoExecuteSetup) end
+
+-- Enabled automatically for people who had the old default disabled.
+-- The UI toggle can still explicitly turn it off during the session.
+state.autoExecuteOnTeleport = true
+task.defer(syncAutoExecuteSetup)
 
 -- Common Helpers
 local function getCharacterParts()
