@@ -591,7 +591,9 @@ task.spawn(function()
         return
     end
     local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/B4N_HUB_ACX_PTBR.lua"
-    local ok, body = pcall(function() return game:HttpGet(url) end)
+    -- Unique query prevents stale HTTP caches from reloading v0.9 after teleport.
+    local fresh = url .. "?b4n=" .. tostring(os.time())
+    local ok, body = pcall(function() return game:HttpGet(fresh) end)
     if not ok or type(body) ~= "string" or #body < 1000 then
         warn("[B4N HUB] Falha ao baixar script apos teleportar.", tostring(body))
         return
