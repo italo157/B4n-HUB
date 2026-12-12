@@ -312,6 +312,8 @@ local state = {
     giftRaidSamples = {}, giftRaidAverageSec = 360, giftRaidRunStartUnix = 0,
     giftRaidMeasured = false, giftSpawnPeriodSec = 1800, giftSafetyBufferSec = 90,
     giftLastAttemptUnix = 0, giftActiveTickUnix=0, giftHandledTickUnix=0,
+    giftAnnouncementWorlds={}, giftOriginWorld=nil,
+    giftSweepWorlds={}, giftSweepIndex=0, giftSweepTick=0,
     fpsVegetation = false, fpsGraySky = false,
     fpsHudEnabled = true,
 	rewardSources = { daily_bonus=true, holiday_calendar=true, milestones=true, season_pass=true, countdown_pack=true, free_store=true, discoveries=true, gifts=false },
@@ -366,7 +368,7 @@ local PERSIST_KEYS = {
 	"autoOpenChests","openKeyChests","autoGetQuests","fullAutoQuest","includeDailyQuests","includeWeeklyQuests","includeStageQuests",
 	"autoClaimFinishedQuests","autoNpcTravel","questMap","selectedQuestlines","autoBoss","bossWorld","autoRepairGate",
 	"autoChallengeBoss","autoOpenChest","selectedMerchants","selectedMerchantItems","merchantItemQtys","autoBuyMerchants",
-	"autoClaimRewards","autoChristmasGifts","giftLastSpawnUnix","giftEventPending","giftBusyUntilUnix","giftCombatSnapshot","giftLastResult","giftRaidSamples","giftRaidAverageSec","giftRaidRunStartUnix","giftRaidMeasured","giftSafetyBufferSec","giftActiveTickUnix","giftHandledTickUnix","fpsVegetation","fpsGraySky","fpsHudEnabled","rewardSources","autoSummon","summonBanner","summonCount","summonBooster","summonDelay","skipAnimation",
+	"autoClaimRewards","autoChristmasGifts","giftLastSpawnUnix","giftEventPending","giftBusyUntilUnix","giftCombatSnapshot","giftLastResult","giftRaidSamples","giftRaidAverageSec","giftRaidRunStartUnix","giftRaidMeasured","giftSafetyBufferSec","giftActiveTickUnix","giftHandledTickUnix","giftOriginWorld","fpsVegetation","fpsGraySky","fpsHudEnabled","rewardSources","autoSummon","summonBanner","summonCount","summonBooster","summonDelay","skipAnimation",
 	"stopSummonTargets","autoLockHigh","autoDismantle","dismantleRarities","traitUnitUid","traitSlot","targetTraits",
 	"traitSafetyGuard","traitPool","traitMinTokens","unitSelectedUid","unitFeedFruit","unitBulkRarities","unitShinyGuard","statLocks","statTargetGrade","autoEquipBestBase",
 	"dualTeamRaid","combatTeamIndex","dropTeamIndex","slotTeamIds","combatTeamIds","dropTeamIds","autoRaid","raidBaseId","raidTier","raidAutoStart","raidAutoEngage","raidSafeWeepingBud","raidPriority","raidSelectedMaps","raidWaitFallbackFarm","raidCooldownUnixEnd","taskPriority","autoVoteBoons","autoReadyNextStage","boonPriority","antiAfk",
@@ -885,9 +887,22 @@ do
 				if active then worlds[worldId] = true end
 			end
 		end
-		if type(state.christmasGiftArea) == "string" and state.christmasGiftArea ~= "" then
-			worlds[state.christmasGiftArea] = true
-		end
+		local now=os.time()
+        local announced=state.giftAnnouncementWorlds
+        if type(announced)=="table" then
+            for worldId,expiry in pairs(announced) do
+                if type(worldId)=="string" and worldId~="" and (tonumber(expiry) or 0)>=now then
+                    worlds[worldId]=true
+                else
+                    announced[worldId]=nil
+                end
+            end
+        end
+        -- Older notifications are hints, not permanent active-present flags.
+        if type(state.christmasGiftArea)=="string" and state.christmasGiftArea~=""
+            and (tonumber(state.giftLastSpawnUnix) or 0)>now-210 then
+            worlds[state.christmasGiftArea]=true
+        end
         -- The event state is not always populated, even while breakable presents
         -- are visibly spawned. Discover actual live gift enemies as a fallback.
         local detected=state.giftScanLiveModels and state.giftScanLiveModels() or {}
@@ -908,6 +923,9 @@ do
         else
             state.giftDetectionSource="Aguardando presentes"
         end
+		local count=0
+        for _ in pairs(worlds) do count+=1 end
+        state.giftWorldCount=count
 		return worlds
 	end
 
@@ -1014,21 +1032,44 @@ do
         return nil,nil,false
     end
 
-	function state.claimChristmasGiftsInOverworld(statusLabel)
-		local targetWorlds = getStandingChristmasGiftWorlds()
+	function state.claimChristmasGiftsInOverworld(statusLabel, forcedWorlds)
+		local targetWorlds = forcedWorlds or getStandingChristmasGiftWorlds()
 		if next(targetWorlds) == nil then
             state.giftLastResult="Nao foi encontrado inimigo-presente; procurando novamente"
 			state.christmasGiftArea = nil
 			return 0
 		end
 		local opened = 0
-		for worldId in pairs(targetWorlds) do
+        local ordered={}
+        for worldId in pairs(targetWorlds) do
+            if type(worldId)=="string" and worldId~="" then table.insert(ordered,worldId) end
+        end
+        local origin=resolveWorldName("Current")
+        table.sort(ordered,function(a,b)
+            if a==origin then return true end
+            if b==origin then return false end
+            return a<b
+        end)
+		for _,worldId in ipairs(ordered) do
 			if not state.running or not state.autoChristmasGifts then break end
-			if (state.autoWorldTravel or state.giftBusy) and resolveWorldName("Current") ~= worldId then
-				if statusLabel then pcall(function() statusLabel.Text = "  Traveling to Christmas Gift (" .. tostring(worldId) .. ")..." end) end
-				ensureWorldTravel(worldId, statusLabel)
-				task.wait(0.6)
-			end
+            local arrived=resolveWorldName("Current")==worldId or worldId=="All"
+            if not arrived and (state.autoWorldTravel or state.giftBusy) then
+                state.giftLastResult="Viajando ao mundo com presentes: "..tostring(worldId)
+                if statusLabel then
+                    statusLabel.Text="[Natal] Indo para "..tostring(worldId)
+                end
+                local deadline=os.clock()+7
+                repeat
+                    ensureWorldTravel(worldId,statusLabel)
+                    if resolveWorldName("Current")==worldId then arrived=true break end
+                    task.wait(0.35)
+                until os.clock()>=deadline or not state.running
+            end
+            if not arrived then
+                state.giftLastResult="Viagem nao confirmada: "..tostring(worldId)
+                continue
+            end
+            if state.giftScanLiveModels then state.giftScanLiveModels(true) end
 			local giftModel, gHrp = findChristmasGiftTarget(worldId)
 			if not giftModel then
 				task.wait(0.5)
@@ -1070,7 +1111,13 @@ do
 					task.wait(0.25)
 				end
 				cancelActiveTween()
-                if confirmed then opened += 1 end
+                if confirmed then
+                    opened+=1
+                    if type(state.giftAnnouncementWorlds)=="table" then
+                        state.giftAnnouncementWorlds[worldId]=nil
+                    end
+                    if state.christmasGiftArea==worldId then state.christmasGiftArea=nil end
+                end
 				if state.restoreIdentity then state.restoreIdentity() end
 			end
 		end
@@ -1976,10 +2023,52 @@ function state.giftStatusText()
     local est=b4nGiftEstimatedRaidTime()
     local nextText=string.format("%02d:%02d",math.floor(s/60),s%60)
     return "Caixas: "..nextText.." ("..confidence..")"..
+        "\nMundos indicados: "..tostring(state.giftWorldCount or 0)..
+        " | Varredura: "..tostring(state.giftSweepIndex or 0)..
+        "/"..tostring(#(state.giftSweepWorlds or {}))..
         "\nDeteccao: "..tostring(state.giftDetectionSource or "Aguardando")..
         "\nRaid media: "..tostring(math.floor(tonumber(state.giftRaidAverageSec) or 360)).."s / estimativa: "..est.."s"..
         "\nAmostras: "..count.." | Reserva: "..tostring(state.giftSafetyBufferSec).."s"..
         "\n"..tostring(state.giftLastResult or "")
+end
+-- Cross-world fallback: when the global gift-state API gives no world IDs,
+-- probe released worlds after :00/:30. Keep a cursor so this stays interruptible.
+function state.giftNextSweepWorld()
+    local now=os.time()
+    local tick=math.floor(now/1800)*1800
+    if now-tick<4 or now-tick>180 then return nil end
+    if state.giftSweepTick~=tick then
+        state.giftSweepTick=tick
+        state.giftSweepIndex=0
+        local entries={}
+        local seen={}
+        local function add(id)
+            if type(id)=="string" and id~="" and id~="All" and not seen[id] then
+                seen[id]=true
+                table.insert(entries,id)
+            end
+        end
+        add(resolveWorldName("Current"))
+        local ok,released=pcall(function()
+            return OverworldMode and OverworldMode.getReleasedWorlds
+                and OverworldMode.getReleasedWorlds()
+        end)
+        if ok and type(released)=="table" then
+            for _,w in ipairs(released) do
+                if type(w)=="table" then add(w.id or w.worldId)
+                elseif type(w)=="string" then add(w) end
+            end
+        end
+        if #entries<=1 then
+            local maps=workspace:FindFirstChild("Maps")
+            if maps then for _,m in ipairs(maps:GetChildren()) do add(m.Name) end end
+        end
+        state.giftSweepWorlds=entries
+    end
+    local list=state.giftSweepWorlds
+    if type(list)~="table" then return nil end
+    state.giftSweepIndex=(tonumber(state.giftSweepIndex) or 0)+1
+    return list[state.giftSweepIndex],state.giftSweepIndex,#list
 end
 function state.giftDoCycle(statusLabel)
     if not state.autoChristmasGifts or state.giftBusy or not state.giftEventPending then return false end
@@ -1987,9 +2076,19 @@ function state.giftDoCycle(statusLabel)
     local timeNow=os.time()
     if timeNow - (tonumber(state.giftLastAttemptUnix) or 0)<8 then return true end
     local worlds=state.giftGetWorlds and state.giftGetWorlds() or {}
+    local fromSweep=false
     if type(worlds)~="table" or next(worlds)==nil then
-        state.giftLastResult="Evento programado; aguardando presenca das caixas no jogo"
-        return true
+        local nextWorld,index,total=state.giftNextSweepWorld()
+        if not nextWorld then
+            -- Before spawn time: wait. After sweeping all released worlds:
+            -- keep the priority through the remainder of the event window.
+            state.giftLastResult="Natal: varredura concluida ou aguardando evento"
+            return true
+        end
+        worlds={[nextWorld]=true}
+        fromSweep=true
+        state.giftLastResult="Procurando presentes em "..nextWorld..
+            " ("..tostring(index).."/"..tostring(total)..")"
     end
     state.giftLastAttemptUnix=timeNow
     local dropIds=dualSelectIds("drop")
@@ -1999,6 +2098,12 @@ function state.giftDoCycle(statusLabel)
         return true
     end
     local original=state.giftCombatSnapshot
+    if not state.giftOriginWorld then
+        local current=resolveWorldName("Current")
+        if type(current)=="string" and current~="All" then
+            state.giftOriginWorld=current
+        end
+    end
     if type(original)~="table" or #original==0 then
         -- Before resuming Auto Raid, restore its configured combat formation.
         -- For players without a combat preset, preserve the prior equipped team.
@@ -2020,8 +2125,16 @@ function state.giftDoCycle(statusLabel)
         state.giftBusy=false
         return true
     end
-    local broken=state.claimChristmasGiftsInOverworld(statusLabel)
+    local broken=state.claimChristmasGiftsInOverworld(statusLabel,worlds)
     local remaining=state.giftGetWorlds and state.giftGetWorlds() or {}
+    if fromSweep then
+        state.giftBusy=false
+        state.giftLastResult="Varredura: "..tostring(broken)..
+            " presentes quebrados neste mundo; seguindo para proximo"
+        saveConfig()
+        -- This was only a probe; do not conclude the event after one empty map.
+        return true
+    end
     if type(remaining)=="table" and next(remaining)~=nil then
         state.giftBusy=false
         state.giftLastResult="Natal: "..tostring(broken)..
@@ -2041,6 +2154,13 @@ function state.giftDoCycle(statusLabel)
     end
     state.giftCombatSnapshot={}
     state.giftBusy=false
+    local origin=state.giftOriginWorld
+    if type(origin)=="string" and origin~="All" and resolveWorldName("Current")~=origin then
+        state.giftBusy=true
+        ensureWorldTravel(origin,statusLabel)
+        state.giftBusy=false
+    end
+    state.giftOriginWorld=nil
     state.giftLastResult="Natal: "..tostring(broken)..
         " caixas destruidas (drop instantaneo); combate restaurado"
     state.giftHandledTickUnix=state.giftActiveTickUnix
@@ -2060,6 +2180,13 @@ function state.giftRestoreCombat()
     end
     state.giftCombatSnapshot={}
     state.giftBusy=false
+    local origin=state.giftOriginWorld
+    if type(origin)=="string" and origin~="All" and resolveWorldName("Current")~=origin then
+        state.giftBusy=true
+        ensureWorldTravel(origin)
+        state.giftBusy=false
+    end
+    state.giftOriginWorld=nil
     state.giftLastResult="Evento encerrado; time de Combate restaurado"
     saveConfig()
     return true
@@ -5106,7 +5233,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.4  |  NATAL DETECCAO + CEU", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.5  |  NATAL ENTRE MUNDOS", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -6458,11 +6585,32 @@ do
 	local cgEv = net and net:FindFirstChild("ChristmasGifts_Appeared")
 	if cgEv and cgEv:IsA("RemoteEvent") then
 		table.insert(state.connections, cgEv.OnClientEvent:Connect(function(areaId)
-            if type(areaId)=="table" then
-                state.christmasGiftArea=areaId.worldId or areaId.areaId or areaId.world
-            else
-                state.christmasGiftArea=areaId
+            local now=os.time()
+            if type(state.giftAnnouncementWorlds)~="table" then
+                state.giftAnnouncementWorlds={}
             end
+            local function announce(id)
+                if type(id)=="string" and id~="" then
+                    state.giftAnnouncementWorlds[id]=now+210
+                    state.christmasGiftArea=id
+                end
+            end
+            if type(areaId)=="table" then
+                announce(areaId.worldId or areaId.areaId or areaId.world)
+                local list=areaId.worlds or areaId.areas or areaId.worldIds or areaId
+                if type(list)=="table" then
+                    for key,value in pairs(list) do
+                        if type(value)=="string" then announce(value)
+                        elseif value==true and type(key)=="string" then announce(key) end
+                    end
+                end
+            else
+                announce(areaId)
+            end
+            state.giftLastSpawnUnix=now
+            state.giftEventPending=true
+            state.giftActiveTickUnix=math.floor(now/1800)*1800
+            state.giftBusyUntilUnix=now+210
 			state.lastChristmasGiftCheck = 0
 		end))
 	end
