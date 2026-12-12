@@ -307,6 +307,13 @@ local state = {
 	selectedMerchantItems = {}, merchantItemQtys = {}, lastMerchantCheck = 0,
 	autoClaimRewards = false,
 	autoChristmasGifts = false, lastChristmasGiftCheck = 0, christmasGiftArea = nil,
+    giftLastSpawnUnix = 0, giftEventPending = false, giftBusy = false,
+    giftBusyUntilUnix = 0, giftCombatSnapshot = {}, giftLastResult = "Aguardando evento",
+    giftRaidSamples = {}, giftRaidAverageSec = 360, giftRaidRunStartUnix = 0,
+    giftRaidMeasured = false, giftSpawnPeriodSec = 1800, giftSafetyBufferSec = 90,
+    giftLastAttemptUnix = 0, giftActiveTickUnix=0, giftHandledTickUnix=0,
+    fpsVegetation = false, fpsGraySky = false,
+    fpsHudEnabled = true,
 	rewardSources = { daily_bonus=true, holiday_calendar=true, milestones=true, season_pass=true, countdown_pack=true, free_store=true, discoveries=true, gifts=false },
 	lastRewardCheck = 0,
 	autoSummon = false, summonBanner = "alien", summonCount = 10, summonBooster = "none", summonDelay = 0.1,
@@ -359,7 +366,7 @@ local PERSIST_KEYS = {
 	"autoOpenChests","openKeyChests","autoGetQuests","fullAutoQuest","includeDailyQuests","includeWeeklyQuests","includeStageQuests",
 	"autoClaimFinishedQuests","autoNpcTravel","questMap","selectedQuestlines","autoBoss","bossWorld","autoRepairGate",
 	"autoChallengeBoss","autoOpenChest","selectedMerchants","selectedMerchantItems","merchantItemQtys","autoBuyMerchants",
-	"autoClaimRewards","autoChristmasGifts","rewardSources","autoSummon","summonBanner","summonCount","summonBooster","summonDelay","skipAnimation",
+	"autoClaimRewards","autoChristmasGifts","giftLastSpawnUnix","giftEventPending","giftBusyUntilUnix","giftCombatSnapshot","giftLastResult","giftRaidSamples","giftRaidAverageSec","giftRaidRunStartUnix","giftRaidMeasured","giftSafetyBufferSec","giftActiveTickUnix","giftHandledTickUnix","fpsVegetation","fpsGraySky","fpsHudEnabled","rewardSources","autoSummon","summonBanner","summonCount","summonBooster","summonDelay","skipAnimation",
 	"stopSummonTargets","autoLockHigh","autoDismantle","dismantleRarities","traitUnitUid","traitSlot","targetTraits",
 	"traitSafetyGuard","traitPool","traitMinTokens","unitSelectedUid","unitFeedFruit","unitBulkRarities","unitShinyGuard","statLocks","statTargetGrade","autoEquipBestBase",
 	"dualTeamRaid","combatTeamIndex","dropTeamIndex","slotTeamIds","combatTeamIds","dropTeamIds","autoRaid","raidBaseId","raidTier","raidAutoStart","raidAutoEngage","raidSafeWeepingBud","raidPriority","raidSelectedMaps","raidWaitFallbackFarm","raidCooldownUnixEnd","taskPriority","autoVoteBoons","autoReadyNextStage","boonPriority","antiAfk",
@@ -711,7 +718,7 @@ local function retreatUnits()
 end
 
 local function ensureWorldTravel(targetWorld, statusLabel)
-	if not state.autoWorldTravel or not targetWorld or targetWorld == "All" then return end
+	if (not state.autoWorldTravel and not state.giftBusy) or not targetWorld or targetWorld == "All" then return end
 	if LocalPlayer:GetAttribute("OverworldWorldId") == targetWorld or (os.clock() - state.lastTravelAttempt) < 3 then return end
 	state.lastTravelAttempt = os.clock()
 	local net = ReplicatedStorage:FindFirstChild("Network")
@@ -884,6 +891,8 @@ do
 		return worlds
 	end
 
+	state.giftGetWorlds = getStandingChristmasGiftWorlds
+
 	local function isChristmasGiftModel(inst, worldId)
 		if not inst or not inst.Parent then return false end
 		if worldId and not isModelInWorld(inst, worldId) then return false end
@@ -900,7 +909,7 @@ do
 				if hrp then return mdl, hrp, true end
 			end
 		end
-		for _, child in ipairs(workspace:GetChildren()) do
+		for _, child in ipairs(workspace:GetDescendants()) do
 			if child:IsA("Model") and not isChampionModel(child) and isChristmasGiftModel(child, worldId) then
 				local hum = child:FindFirstChildOfClass("Humanoid")
 				if not hum or hum.Health > 0 then
@@ -921,7 +930,7 @@ do
 		local opened = 0
 		for worldId in pairs(targetWorlds) do
 			if not state.running or not state.autoChristmasGifts then break end
-			if state.autoWorldTravel and resolveWorldName("Current") ~= worldId then
+			if (state.autoWorldTravel or state.giftBusy) and resolveWorldName("Current") ~= worldId then
 				if statusLabel then pcall(function() statusLabel.Text = "  Traveling to Christmas Gift (" .. tostring(worldId) .. ")..." end) end
 				ensureWorldTravel(worldId, statusLabel)
 				task.wait(0.6)
@@ -932,13 +941,14 @@ do
 				giftModel, gHrp = findChristmasGiftTarget(worldId)
 			end
 			if giftModel and gHrp then
+                local confirmed = false
 				local startAt = os.clock()
-				while state.running and state.autoChristmasGifts and (os.clock() - startAt) < 25 do
+				while state.running and state.autoChristmasGifts and (os.clock() - startAt) < 35 do
 					local stillWorlds = getStandingChristmasGiftWorlds()
-					if next(stillWorlds) ~= nil and not stillWorlds[worldId] then break end
-					if not giftModel.Parent then break end
+					if next(stillWorlds) ~= nil and not stillWorlds[worldId] then confirmed = true break end
+					if not giftModel.Parent then confirmed = true break end
 					local hum = giftModel:FindFirstChildOfClass("Humanoid")
-					if hum and hum.Health <= 0 then break end
+					if hum and hum.Health <= 0 then confirmed = true break end
 					local _, _, hrp = getCharacterParts()
 					gHrp = giftModel:FindFirstChild("HumanoidRootPart") or giftModel.PrimaryPart or giftModel:FindFirstChildWhichIsA("BasePart")
 					if not hrp or not gHrp then break end
@@ -957,11 +967,11 @@ do
 					task.wait(0.25)
 				end
 				cancelActiveTween()
-				opened = opened + 1
+                if confirmed then opened += 1 end
 				if state.restoreIdentity then state.restoreIdentity() end
 			end
 		end
-		state.christmasGiftArea = nil
+        if opened > 0 then state.christmasGiftArea = nil end
 		return opened
 	end
 end
@@ -1468,6 +1478,7 @@ do
 				if type(snap) ~= "table" then return end
 				local gm = workspace:GetAttribute("GamemodeId") or ""
 				if gm ~= "raid" and snap.mode ~= "raid" then return end
+                if state.recordRaidDuration then state.recordRaidDuration() end
 				if type(snap.rewards) == "table" then collectDropsFromTable(snap.rewards) end
 				local hasAny = next(state.raidRunDrops) ~= nil
 				if hasAny and state.webhookRaidDrops and state.sendRaidDropsWebhook then
@@ -1744,6 +1755,178 @@ local function dualRaidChestStep(statusLabel)
     return true
 end
 
+-- Holiday scheduler: one priority controller arbitrates Raid and Christmas gifts.
+-- A 30-minute phase is CALIBRATED by the actual game event; the UTC half-hour
+-- fallback is marked estimated and must never be presented as server-confirmed.
+local function b4nGiftEta()
+    -- The game event is aligned to wall-clock :00/:30, not 30 min after
+    -- a client receives a delayed spawn notification.
+    local now = os.time()
+    local nextTick = (math.floor(now/1800)+1)*1800
+    return math.max(0,nextTick-now), "horario fixo :00 / :30", nextTick
+end
+state.getGiftEta = b4nGiftEta
+local function b4nGiftEstimatedRaidTime()
+    local samples=state.giftRaidSamples
+    if type(samples)~="table" or #samples==0 then return 360 end
+    local sorted={}
+    for _,sample in ipairs(samples) do
+        local n=tonumber(sample)
+        if n and n>20 and n<1500 then table.insert(sorted,n) end
+    end
+    if #sorted==0 then return 360 end
+    table.sort(sorted)
+    local at=math.clamp(math.ceil(#sorted*0.85),1,#sorted)
+    return math.max(60,math.ceil(sorted[at]))
+end
+state.getGiftEstimatedRaidTime = b4nGiftEstimatedRaidTime
+function state.recordRaidDuration()
+    if state.giftRaidMeasured then return end
+    local begin=tonumber(state.giftRaidRunStartUnix) or 0
+    local secs=os.time()-begin
+    if begin < 1 or secs<20 or secs>1500 then return end
+    state.giftRaidMeasured=true
+    if type(state.giftRaidSamples)~="table" then state.giftRaidSamples={} end
+    table.insert(state.giftRaidSamples,secs)
+    while #state.giftRaidSamples>8 do table.remove(state.giftRaidSamples,1) end
+    local total=0
+    for _,n in ipairs(state.giftRaidSamples) do total+=n end
+    state.giftRaidAverageSec=math.floor(total/#state.giftRaidSamples+0.5)
+    saveConfig()
+end
+function state.giftShouldHoldRaid()
+    if not state.running or not state.autoChristmasGifts or not state.autoRaid then return false end
+    if state.giftBusy or state.giftEventPending then return true end
+    local now=os.time()
+    if (tonumber(state.giftBusyUntilUnix) or 0)>now then return true end
+    local remaining=b4nGiftEta()
+    local expected=b4nGiftEstimatedRaidTime()
+    local buffer=math.max(30, tonumber(state.giftSafetyBufferSec) or 90)
+    return remaining<=expected+buffer
+end
+function state.giftShouldLeaveRaid()
+    if not state.running or not state.autoChristmasGifts then return false end
+    if state.giftEventPending then return true end
+    local eta=b4nGiftEta()
+    return eta<=90
+end
+function state.giftDetectDue()
+    if not state.running or not state.autoChristmasGifts then return false end
+    local worlds=state.giftGetWorlds and state.giftGetWorlds() or {}
+    local now=os.time()
+    local tick=math.floor(now/1800)*1800
+    -- A completed fixed-time event must not rearm from stale client-world data.
+    if not state.giftEventPending and (tonumber(state.giftHandledTickUnix) or 0)==tick then return false end
+    if type(worlds)=="table" and next(worlds)~=nil then
+        if not state.giftEventPending then
+            state.giftActiveTickUnix=tick
+            state.giftBusyUntilUnix=now+195
+            state.giftEventPending=true
+            saveConfig()
+        end
+        return true
+    end
+    if state.giftEventPending then
+        if (tonumber(state.giftBusyUntilUnix) or 0) < now then
+            state.giftHandledTickUnix=state.giftActiveTickUnix
+            state.giftEventPending=false
+            state.giftBusyUntilUnix=0
+            state.giftLastResult="Janela de presentes encerrada; retornando Raid"
+            saveConfig()
+            return false
+        end
+        return true
+    end
+    local remaining, _, nextTick=b4nGiftEta()
+    local eventTick=nil
+    if remaining<=15 then
+        eventTick=nextTick
+    elseif now-tick<=150 then
+        -- Handles hub started just AFTER :00/:30, not only before it.
+        eventTick=tick
+    end
+    if eventTick and (tonumber(state.giftHandledTickUnix) or 0)~=eventTick then
+        state.giftActiveTickUnix=eventTick
+        state.giftEventPending=true
+        state.giftBusyUntilUnix=eventTick+180
+        saveConfig()
+        return true
+    end
+    return false
+end
+function state.giftStatusText()
+    local eta,confidence=b4nGiftEta()
+    local s=math.max(0,math.floor(eta))
+    local count=type(state.giftRaidSamples)=="table" and #state.giftRaidSamples or 0
+    local est=b4nGiftEstimatedRaidTime()
+    local nextText=string.format("%02d:%02d",math.floor(s/60),s%60)
+    return "Caixas: "..nextText.." ("..confidence..")"..
+        "\nRaid media: "..tostring(math.floor(tonumber(state.giftRaidAverageSec) or 360)).."s / estimativa: "..est.."s"..
+        "\nAmostras: "..count.." | Reserva: "..tostring(state.giftSafetyBufferSec).."s"..
+        "\n"..tostring(state.giftLastResult or "")
+end
+function state.giftDoCycle(statusLabel)
+    if not state.autoChristmasGifts or state.giftBusy or not state.giftEventPending then return false end
+    if (workspace:GetAttribute("GamemodeId") or "overworld")~="overworld" then return false end
+    local timeNow=os.time()
+    if timeNow - (tonumber(state.giftLastAttemptUnix) or 0)<8 then return true end
+    local worlds=state.giftGetWorlds and state.giftGetWorlds() or {}
+    if type(worlds)~="table" or next(worlds)==nil then
+        state.giftLastResult="Evento programado; aguardando presenca das caixas no jogo"
+        return true
+    end
+    state.giftLastAttemptUnix=timeNow
+    local dropIds=dualSelectIds("drop")
+    if not dropIds or #dropIds==0 then
+        state.giftLastResult="Aguardando configuracao do time de Drop"
+        if statusLabel then statusLabel.Text="[Natal] Registre time de Drop antes da coleta" end
+        return true
+    end
+    local original=state.giftCombatSnapshot
+    if type(original)~="table" or #original==0 then
+        -- Before resuming Auto Raid, restore its configured combat formation.
+        -- For players without a combat preset, preserve the prior equipped team.
+        original=(state.autoRaid and dualSelectIds("combat")) or dualCurrent()
+        if original and #original>0 then
+            state.giftCombatSnapshot=dualCopy(original)
+            saveConfig()
+        end
+    end
+    if not original or #original==0 then
+        state.giftLastResult="Aguardando time de Combate para restaurar"
+        return true
+    end
+    state.giftBusy=true
+    state.giftLastResult="Equipando time de Drop..."
+    local ok,why=dualSwitch(dropIds)
+    if not ok or not dualSame(dualCurrent(),dropIds) then
+        state.giftLastResult="Erro ao equipar Drop: "..tostring(why or "nao confirmado")
+        state.giftBusy=false
+        return true
+    end
+    local claimed=state.claimChristmasGiftsInOverworld(statusLabel)
+    local restoreOk,restoreError=dualSwitch(original)
+    if not restoreOk or not dualSame(dualCurrent(),original) then
+        state.giftLastResult="ERRO: combate nao restaurado: "..tostring(restoreError)
+        -- Keep both automations on but BLOCK new Raids until the team is restored.
+        state.giftBusy=true
+        saveConfig()
+        return true
+    end
+    state.giftCombatSnapshot={}
+    state.giftBusy=false
+    state.giftLastResult="Natal: "..tostring(claimed).." presentes confirmados; combate restaurado"
+    if claimed>0 then
+        local left=state.giftGetWorlds and state.giftGetWorlds() or {}
+        if next(left)==nil then
+            state.giftHandledTickUnix=state.giftActiveTickUnix
+            state.giftEventPending=false
+            state.giftBusyUntilUnix=0
+        end
+    end
+    saveConfig()
+    return true
+end
 -- Instant Teleports (Worlds, Hub Warps, NPCs, Boss Gates, Banners, Merchants, Machines)
 local function getTeleportDestinations(category)
 	local out = {}
@@ -3536,7 +3719,11 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
 		end)
 		if okO and ongoing then state.matchResultSeenAt = 0 return false end
 	end
-	if (state.matchResultSeenAt or 0) == 0 then state.matchResultSeenAt = os.clock() end
+	if (state.matchResultSeenAt or 0) == 0 then
+        state.matchResultSeenAt = os.clock()
+        if (workspace:GetAttribute("GamemodeId") or "")=="raid"
+            and state.recordRaidDuration then state.recordRaidDuration() end
+    end
 	local waitSec = tonumber(postWaitSec) or 0
 	if waitSec > 0 and (os.clock() - state.matchResultSeenAt) < waitSec then
 		if statusLabel then
@@ -3580,7 +3767,7 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
 		if cdSecs and cdSecs > 0 then
 			state.raidCooldownEnd = os.clock() + cdSecs
 			state.raidCooldownUnixEnd = os.time() + cdSecs
-			if not state.raidWaitFallbackFarm then
+			if not state.raidWaitFallbackFarm and not (state.giftShouldLeaveRaid and state.giftShouldLeaveRaid()) then
 				saveConfig()
 				if statusLabel then
 					pcall(function() statusLabel.Text = string.format("  [Raid] Waiting %d:%02d (Stay)", math.floor(cdSecs / 60), cdSecs % 60) end)
@@ -3610,6 +3797,10 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
 			voteOverride = "lobby"
 		end
 	end
+	if (workspace:GetAttribute("GamemodeId") or "")=="raid"
+        and state.giftShouldLeaveRaid and state.giftShouldLeaveRaid() then
+        voteOverride="lobby"
+    end
 	local opt = voteOverride or state.afterMatchVote or "retry"
 	if opt == "lobby" and state.returnServerMode ~= "lobby" and state.autoReturnPostRun then
 		state.pendingPostRunReturn = true
@@ -3794,6 +3985,7 @@ function state.warpToChampionCity(statusLabel)
 end
 
 function state.getActivePriorityTask()
+    if state.giftShouldHoldRaid and state.giftShouldHoldRaid() then return nil end
 	for _, tid in ipairs(state.taskPriority or {}) do
 		if tid == "autoRaid" then
 			if state.autoRaid and (state.raidCooldownEnd or 0) <= os.clock() then return "autoRaid" end
@@ -3819,6 +4011,7 @@ local function stepAutoRaidAndStage(statusLabel)
 		if not state.pendingPostRunReturn then state.pendingPostRunReturn = true saveConfig() end
 	end
 	if gm == "raid" and state.autoRaid then
+        if state.giftDetectDue then state.giftDetectDue() end
 		if state.dualTeamRaid then
 			if dualRaidChestStep(statusLabel) then return end
 		elseif (state.autoOpenChests or state.autoOpenChest) and (os.clock() - state.lastChestCheck) >= 1.5 then
@@ -3827,6 +4020,7 @@ local function stepAutoRaidAndStage(statusLabel)
 		end
 		local raidVote = (state.afterMatchVote == "next") and "next" or "retry"
 		if handleRaidIntermission(statusLabel) then return end
+        if state.giftShouldLeaveRaid and state.giftShouldLeaveRaid() then raidVote="lobby" end
 		if handleMatchResultsVote(statusLabel, raidVote, 5) then return end
 		state.raidCooldownEnd = 0
 		state.raidCooldownUnixEnd = 0
@@ -3935,6 +4129,11 @@ local function stepAutoRaidAndStage(statusLabel)
 		return
 	end
 	if gm == "overworld" then
+        if state.giftDetectDue and state.giftDetectDue() then
+            if state.giftDoCycle and state.giftDoCycle(statusLabel) then return end
+            if state.giftEventPending then return end
+        end
+        if state.giftShouldHoldRaid and state.giftShouldHoldRaid() then return end
 		if state.pendingPostRunReturn and state.autoReturnPostRun and state.returnServerMode ~= "lobby" then
 			if returnToCustomServer(statusLabel) then return end
 		end
@@ -3975,6 +4174,10 @@ local function stepAutoRaidAndStage(statusLabel)
 					return
 				end
 				state.raidNoOfferedMatch = false
+				if state.giftShouldHoldRaid and state.giftShouldHoldRaid() then return end
+                state.giftRaidRunStartUnix=os.time()
+                state.giftRaidMeasured=false
+                saveConfig()
 				recordPreRunServer()
 				if #candidates == 0 then table.insert(candidates, "marines") end
 				local chosenBase, hitWait = candidates[1], false
@@ -4067,6 +4270,7 @@ end
 -- This never edits game remotes, hitboxes, character combat properties or server rewards.
 local B4N_FPS_LIGHTING = game:GetService("Lighting")
 local b4nFpsMemory = setmetatable({}, {__mode="k"})
+local b4nFpsCreatedAtmosphere = nil
 local b4nFpsHooks = {}
 local b4nFpsGeneration = 0
 local b4nFpsBusy = false
@@ -4090,9 +4294,54 @@ local function b4nFpsRestore()
         end
         b4nFpsMemory[obj] = nil
     end
+    if b4nFpsCreatedAtmosphere then
+        pcall(function() b4nFpsCreatedAtmosphere:Destroy() end)
+        b4nFpsCreatedAtmosphere=nil
+    end
 end
+local b4nFpsSkyFaces = {
+    "SkyboxBk","SkyboxDn","SkyboxFt","SkyboxLf","SkyboxRt","SkyboxUp"
+}
 local function b4nFpsApplyObject(obj)
     if not obj or not obj.Parent then return end
+    if state.fpsGraySky and obj:IsA("Clouds") then
+        b4nFpsKeep(obj,"Cover",0)
+    end
+    if state.fpsGraySky and obj:IsA("Sky") then
+        for _,face in ipairs(b4nFpsSkyFaces) do b4nFpsKeep(obj,face,"") end
+        b4nFpsKeep(obj,"CelestialBodiesShown",false)
+        b4nFpsKeep(obj,"StarCount",0)
+    end
+    if state.fpsGraySky and obj:IsA("Atmosphere") then
+        b4nFpsKeep(obj,"Color",Color3.fromRGB(145,145,145))
+        b4nFpsKeep(obj,"Decay",Color3.fromRGB(145,145,145))
+        b4nFpsKeep(obj,"Density",0.95)
+        b4nFpsKeep(obj,"Haze",10)
+        b4nFpsKeep(obj,"Glare",0)
+    end
+    if state.fpsVegetation then
+        if obj:IsA("Terrain") then
+            b4nFpsKeep(obj,"Decoration",false)
+            b4nFpsKeep(obj,"WaterWaveSize",0)
+            b4nFpsKeep(obj,"WaterWaveSpeed",0)
+            b4nFpsKeep(obj,"WaterReflectance",0)
+            b4nFpsKeep(obj,"WaterTransparency",1)
+        elseif obj:IsA("BasePart") then
+            local name=obj.Name:lower()
+            local foliage=name:find("leaf",1,true) or name:find("leaves",1,true)
+                or name:find("foliage",1,true) or name:find("bush",1,true)
+                or name:find("shrub",1,true) or name:find("grass",1,true)
+                or name:find("canopy",1,true)
+            if foliage then
+                local character=obj:FindFirstAncestorOfClass("Model")
+                local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+                if not humanoid then
+                    b4nFpsKeep(obj,"LocalTransparencyModifier",1)
+                    b4nFpsKeep(obj,"CastShadow",false)
+                end
+            end
+        end
+    end
     if state.fpsTextures and (obj:IsA("Decal") or obj:IsA("Texture")) then
         b4nFpsKeep(obj, "Transparency", 1)
     end
@@ -4125,7 +4374,8 @@ local function b4nFpsDisconnect()
     table.clear(b4nFpsHooks)
 end
 local function b4nFpsIsActive()
-    return state.fpsTextures or state.fpsShadows or state.fpsParticles or state.fpsPostFX or state.fpsMaterials
+    return state.fpsTextures or state.fpsShadows or state.fpsParticles or state.fpsPostFX
+        or state.fpsMaterials or state.fpsVegetation or state.fpsGraySky
 end
 local function b4nFpsRefresh()
     b4nFpsGeneration += 1
@@ -4137,6 +4387,30 @@ local function b4nFpsRefresh()
         return
     end
     if state.fpsShadows then b4nFpsKeep(B4N_FPS_LIGHTING, "GlobalShadows", false) end
+    if state.fpsGraySky then
+        -- Some maps do not provide Atmosphere. Create a client-side one so
+        -- the low-cost grey sky is always visible, then destroy it on restore.
+        local existingAtmosphere=nil
+        pcall(function() existingAtmosphere=B4N_FPS_LIGHTING:FindFirstChildOfClass("Atmosphere") end)
+        if not existingAtmosphere then
+            local ok, obj=pcall(function()
+                local created=Instance.new("Atmosphere")
+                created.Name="B4N_GreySky_Atmosphere"
+                created.Parent=B4N_FPS_LIGHTING
+                return created
+            end)
+            if ok and obj then
+                b4nFpsCreatedAtmosphere=obj
+                b4nFpsApplyObject(obj)
+            end
+        end
+        b4nFpsKeep(B4N_FPS_LIGHTING,"FogColor",Color3.fromRGB(145,145,145))
+        b4nFpsKeep(B4N_FPS_LIGHTING,"FogEnd",650)
+        b4nFpsKeep(B4N_FPS_LIGHTING,"FogStart",100)
+        b4nFpsKeep(B4N_FPS_LIGHTING,"OutdoorAmbient",Color3.fromRGB(145,145,145))
+        b4nFpsKeep(B4N_FPS_LIGHTING,"Ambient",Color3.fromRGB(145,145,145))
+    end
+    if state.fpsVegetation then b4nFpsApplyObject(workspace.Terrain) end
     local processed = 0
     local function scan(tree)
         if generation ~= b4nFpsGeneration then return end
@@ -4173,6 +4447,8 @@ local function b4nFpsPreset(preset)
     state.fpsPreset = preset
     state.fpsTextures, state.fpsShadows, state.fpsParticles, state.fpsPostFX, state.fpsMaterials =
         values[1], values[2], values[3], values[4], values[5]
+    state.fpsVegetation = (preset=="Potato")
+    state.fpsGraySky = (preset=="Potato")
     b4nFpsRefresh()
     saveConfig()
 end
@@ -4560,6 +4836,81 @@ do
 	end
 end
 
+-- B4N FPS HUD: remains visible when the main hub is minimized.
+do
+    local widget=Instance.new("TextButton")
+    widget.Name="B4N_FPS_HUD"
+    widget.Size=UDim2.fromOffset(126,48)
+    widget.Position=UDim2.new(1,-145,0,50)
+    widget.BackgroundColor3=Color3.fromRGB(21,17,38)
+    widget.BorderSizePixel=0
+    widget.AutoButtonColor=false
+    widget.Text=""
+    widget.ZIndex=90
+    widget.Visible=state.fpsHudEnabled~=false
+    widget.Parent=screenGui
+    addCorner(widget,13)
+    addStroke(widget,THEME.accentSoft,0.20)
+    local grad=Instance.new("UIGradient",widget)
+    grad.Color=ColorSequence.new(Color3.fromRGB(53,28,90),Color3.fromRGB(19,17,35))
+    grad.Rotation=15
+    local accent=Instance.new("Frame",widget)
+    accent.Position=UDim2.fromOffset(9,10)
+    accent.Size=UDim2.fromOffset(3,28)
+    accent.BorderSizePixel=0
+    accent.BackgroundColor3=THEME.accentSoft
+    accent.ZIndex=91
+    addCorner(accent,3)
+    local title=mkLbl(widget,UDim2.fromOffset(19,4),UDim2.fromOffset(100,16),"B4N  /  FPS",
+        THEME.accentSoft,10,false,Enum.Font.GothamBold)
+    title.ZIndex=91
+    local number=mkLbl(widget,UDim2.fromOffset(18,19),UDim2.fromOffset(99,24),"-- FPS",
+        THEME.text,19,false,Enum.Font.GothamBold)
+    number.ZIndex=91
+    state.fpsHud=widget
+    local frames,elapsed=0,0
+    local rs=game:GetService("RunService")
+    table.insert(state.connections,rs.RenderStepped:Connect(function(dt)
+        frames+=1
+        elapsed+=dt
+        if elapsed>=0.55 then
+            local fps=math.max(0,math.floor(frames/math.max(elapsed,0.001)+0.5))
+            number.Text=tostring(fps).." FPS"
+            number.TextColor3=fps>=55 and Color3.fromRGB(112,239,160)
+                or (fps>=30 and Color3.fromRGB(255,207,101) or Color3.fromRGB(255,119,143))
+            frames=0
+            elapsed=0
+        end
+    end))
+    local drag,started,original,moved=false,nil,nil,false
+    table.insert(state.connections,widget.InputBegan:Connect(function(input)
+        if input.UserInputType==Enum.UserInputType.MouseButton1
+            or input.UserInputType==Enum.UserInputType.Touch then
+            drag=true; moved=false; started=input.Position; original=widget.Position
+        end
+    end))
+    table.insert(state.connections,UserInputService.InputChanged:Connect(function(input)
+        if not drag or not started then return end
+        if input.UserInputType~=Enum.UserInputType.MouseMovement
+            and input.UserInputType~=Enum.UserInputType.Touch then return end
+        local d=input.Position-started
+        if d.Magnitude>4 then moved=true end
+        local viewport=(workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize)
+            or Vector2.new(1280,720)
+        local x=math.clamp(original.X.Scale*viewport.X+original.X.Offset+d.X,
+            0, math.max(0,viewport.X-widget.AbsoluteSize.X))
+        local y=math.clamp(original.Y.Scale*viewport.Y+original.Y.Offset+d.Y,
+            0, math.max(0,viewport.Y-widget.AbsoluteSize.Y))
+        widget.Position=UDim2.fromOffset(x,y)
+    end))
+    table.insert(state.connections,UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType==Enum.UserInputType.MouseButton1
+            or input.UserInputType==Enum.UserInputType.Touch then
+            drag=false
+        end
+    end))
+end
+
 -- Floating Mobile Toggle Pill (Touch & Mouse draggable)
 local mobileToggleBtn = Instance.new("TextButton", screenGui)
 mobileToggleBtn.Name = "B4N_HUB_Toggle"
@@ -4617,7 +4968,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.2  |  ICONES CORRIGIDOS", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3  |  NATAL + POTATO EXTREMO", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -5170,7 +5521,15 @@ do
 	createDropdown({ parent=rwL, title="Sources", pos=UDim2.fromOffset(8,48), size=UDim2.new(1,-16,0,30), multi=true, setTable=state.rewardSources, getItems=function() return CHOICES.REWARD_SOURCE end, getDisplayText=function() local c=0 for _,v in pairs(state.rewardSources) do if v then c=c+1 end end return c.." enabled" end })
 	createPrimaryButton(rwL, "Claim All Selected Now", UDim2.fromOffset(8,86), UDim2.new(1,-16,0,32), THEME.accent, function() task.spawn(runAutoClaimRewards, statusBadge, true) end)
 	createToggleRow(rwL, "Auto Collect Christmas Gifts (30m)", UDim2.fromOffset(8,124), UDim2.new(1,-16,0,30), state.autoChristmasGifts, THEME.amber, function(v) state.autoChristmasGifts=v if v then state.lastChristmasGiftCheck=0 end end)
-	mkLbl(rwL, UDim2.fromOffset(10,160), UDim2.new(1,-20,0,96), "Daily Bonus, Holiday Calendar, Milestones, Season Pass, Countdown Pack, Free Store Claims, Discoveries & Christmas Gifts.", THEME.muted, 11, true)
+	local eventStatus = mkLbl(rwL, UDim2.fromOffset(12,171), UDim2.new(1,-24,0,121),
+        "Natal: aguardando horario",THEME.accentSoft,11,true,Enum.Font.GothamSemibold)
+    task.spawn(function()
+        while state.running and eventStatus.Parent do
+            eventStatus.Text=state.giftStatusText and state.giftStatusText()
+                or "Natal: evento aguardando"
+            task.wait(1)
+        end
+    end)
 	mkLbl(rwR, UDim2.fromOffset(10,8), UDim2.new(1,-20,0,20), "Code Redeemer (Single or Batch):", THEME.text, 11, false, Enum.Font.GothamBold)
 	local codeBox = Instance.new("TextBox", rwR)
 	codeBox.Position, codeBox.Size, codeBox.BackgroundColor3, codeBox.BackgroundTransparency, codeBox.TextColor3 = UDim2.fromOffset(8,32), UDim2.new(1,-16,0,130), THEME.bg, 0.34, THEME.text
@@ -6019,6 +6378,12 @@ function state.mainStep()
 		autoClaimFinishedQuestsAction()
 	end
 	local gm = workspace:GetAttribute("GamemodeId") or "overworld"
+    if gm=="raid" and state.autoRaid and (tonumber(state.giftRaidRunStartUnix) or 0)==0 then
+        state.giftRaidRunStartUnix=os.time()
+        state.giftRaidMeasured=false
+        saveConfig()
+    end
+    if state.autoChristmasGifts and state.giftDetectDue then state.giftDetectDue() end
 	if state.autoRaid or state.autoStage or state.autoTower or (state.fullAutoQuest and state.includeStageQuests) then stepAutoRaidAndStage(statusBadge) end
 	if not state.running then return end
 	if state.restoreIdentity then state.restoreIdentity() end
@@ -6042,10 +6407,9 @@ function state.mainStep()
 						end
 					end)
 				end
-				if allowOther and state.autoChristmasGifts and not state.isDoingBossRun and not state.isDoingQuestAction and (state.christmasGiftArea or (os.clock() - (state.lastChristmasGiftCheck or 0)) >= 3) then
-					state.lastChristmasGiftCheck = os.clock()
-					state.claimChristmasGiftsInOverworld(statusBadge)
-				end
+                -- Christmas collection is coordinated by giftDoCycle before Raid launch.
+                -- Never collect directly here or the two automations will fight.
+
 				if allowOther and state.autoOpenChests and not state.isDoingBossRun and not state.isDoingQuestAction and (os.clock() - state.lastChestCheck) >= 2.5 then
 					state.lastChestCheck = os.clock() openEligibleChests(resolveWorldName(state.farmWorld), state.openKeyChests, statusBadge)
 				end
@@ -6320,11 +6684,14 @@ do
             dropStatus.Text=(c and "Combate OK" or "Combate nao configurado")..
                 "  |  "..(d and "Drop OK" or "Drop nao configurado")
             local rem=math.max(0,math.floor((state.raidCooldownEnd or 0)-os.clock()))
+            local giftSecs=state.getGiftEta and state.getGiftEta() or 0
+            local avg=state.getGiftEstimatedRaidTime and state.getGiftEstimatedRaidTime() or 360
             statusInfo.Text="Raid: "..(state.autoRaid and "Ativa" or "Desligada")..
-                "\nTier selecionado: "..tostring(state.raidTier)..
-                "\nCooldown: "..(rem>0 and (tostring(rem).."s") or "Pronta")..
-                "\nTroca de time: "..(state.dualTeamRaid and "Ativa" or "Desligada")..
-                "\n"..tostring(state.dualTeamStatus or "")
+                "\nTier: "..tostring(state.raidTier).."  |  Cooldown: "..(rem>0 and (tostring(rem).."s") or "Pronta")..
+                "\nDuracao estimada: "..tostring(math.floor(avg)).."s"..
+                "\nNatal: "..string.format("%02d:%02d",math.floor(giftSecs/60),giftSecs%60)..
+                (state.giftShouldHoldRaid and state.giftShouldHoldRaid() and " (RESERVADO)" or "")..
+                "\nDrop: "..(state.dualTeamRaid and "Ativo" or "Inativo")
             task.wait(0.8)
         end
     end)
@@ -6354,7 +6721,7 @@ do
     canvas.Size=UDim2.new(1,0,1,0)
     canvas.BackgroundTransparency=1
     canvas.ScrollBarThickness=3
-    canvas.CanvasSize=UDim2.fromOffset(0,825)
+    canvas.CanvasSize=UDim2.fromOffset(0,960)
     local hero=b4nNewPanel(canvas,"BOOST FPS  /  CENTRAL DE OTIMIZACAO",
         UDim2.new(0,0,0,0),0,UDim2.new(1,-5,0,0),104)
     mkLbl(hero,UDim2.fromOffset(16,48),UDim2.new(1,-32,0,42),
@@ -6374,13 +6741,15 @@ do
                 activeLbl.Text="Perfil ativo: "..entry[1]
             end)
     end
-    local effects=b4nNewPanel(canvas,"CONTROLES INDIVIDUAIS",UDim2.new(0,0,0,0),282,UDim2.new(1,-5,0,0),293)
+    local effects=b4nNewPanel(canvas,"CONTROLES INDIVIDUAIS",UDim2.new(0,0,0,0),282,UDim2.new(1,-5,0,0),440)
     local controls={
         {"Remover texturas e decals","fpsTextures"},
         {"Desativar sombras","fpsShadows"},
         {"Remover particulas, trails e beams","fpsParticles"},
         {"Desativar efeitos de pos-processamento","fpsPostFX"},
-        {"Simplificar materiais para Plastic","fpsMaterials"}
+        {"Simplificar materiais para Plastic","fpsMaterials"},
+        {"Ocultar folhas e vegetacao","fpsVegetation"},
+        {"Ceu cinza (modo extremo)","fpsGraySky"}
     }
     for i,row in ipairs(controls) do
         references[row[2]]=createToggleRow(effects,row[1],
@@ -6391,17 +6760,24 @@ do
             end)
     end
     local black=createToggleRow(effects,"Tela preta no farm (3D desligado)",
-        UDim2.fromOffset(13,44+5*47),UDim2.new(1,-26,0,39),
+        UDim2.fromOffset(13,44+7*47),UDim2.new(1,-26,0,39),
         state.afkBlackScreen,THEME.accentSoft,function(value)
             state.afkBlackScreen=value
             if state.applyAfkBlackScreen then state.applyAfkBlackScreen(value) end
             saveConfig()
         end)
-    effects.Size=UDim2.new(1,-5,0,340)
-    local footer=b4nNewPanel(canvas,"RESTAURACAO E STATUS",UDim2.new(0,0,0,0),638,UDim2.new(1,-5,0,0),159)
+    effects.Size=UDim2.new(1,-5,0,440)
+    local footer=b4nNewPanel(canvas,"RESTAURACAO E STATUS",UDim2.new(0,0,0,0),734,UDim2.new(1,-5,0,0),194)
     local status=mkLbl(footer,UDim2.fromOffset(15,47),UDim2.new(1,-30,0,35),
         tostring(state.fpsStatus),THEME.muted,12,true)
-    createPrimaryButton(footer,"RESTAURAR GRAFICOS",UDim2.fromOffset(15,101),UDim2.new(1,-30,0,43),
+    createToggleRow(footer,"Exibir medidor de FPS flutuante",
+        UDim2.fromOffset(15,86),UDim2.new(1,-30,0,31),state.fpsHudEnabled,THEME.accentSoft,
+        function(v)
+            state.fpsHudEnabled=v
+            if state.fpsHud then state.fpsHud.Visible=v end
+            saveConfig()
+        end)
+    createPrimaryButton(footer,"RESTAURAR GRAFICOS",UDim2.fromOffset(15,137),UDim2.new(1,-30,0,43),
         THEME.accent,function()
             b4nFpsPreset("Off")
             for key,ref in pairs(references) do ref.setValue(false) end
