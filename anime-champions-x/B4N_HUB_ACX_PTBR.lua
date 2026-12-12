@@ -3989,7 +3989,7 @@ local function stepAutoRaidAndStage(statusLabel)
 end
 
 -- ============================================================================
--- ZCK HUB: MACOS TRANSLUCENT 9-TAB HORIZONTAL UI
+-- B4N HUB: clean LN-style navigation, rounded controls, dark interface
 -- ============================================================================
 local THEME = {
 	bg = Color3.fromRGB(14, 13, 24), sidebar = Color3.fromRGB(21, 18, 37), card = Color3.fromRGB(31, 27, 49),
@@ -4328,13 +4328,13 @@ for _, obj in ipairs(screenGui:GetDescendants()) do
 end
 
 
-local WINDOW_W, WINDOW_H = 664, 392
+local WINDOW_W, WINDOW_H = 782, 460
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 mainFrame.Size, mainFrame.Position = UDim2.fromOffset(WINDOW_W, WINDOW_H), UDim2.fromScale(0.5, 0.5)
-mainFrame.BackgroundColor3, mainFrame.BackgroundTransparency, mainFrame.BorderSizePixel, mainFrame.ClipsDescendants, mainFrame.Parent = THEME.bg, 0.16, 0, true, screenGui
-addCorner(mainFrame, 14) addStroke(mainFrame, THEME.border, 0.84)
+mainFrame.BackgroundColor3, mainFrame.BackgroundTransparency, mainFrame.BorderSizePixel, mainFrame.ClipsDescendants, mainFrame.Parent = THEME.bg, 0.02, 0, true, screenGui
+addCorner(mainFrame, 13) addStroke(mainFrame, THEME.border, 0.86)
 local mainScale = Instance.new("UIScale", mainFrame)
 do
 	local function updateResponsiveScale()
@@ -4372,18 +4372,18 @@ mobileToggleBtn.ZIndex = 90
 addCorner(mobileToggleBtn, 12) addStroke(mobileToggleBtn, THEME.accentSoft, 0.45)
 do
 	local grad = Instance.new("UIGradient", mainFrame)
-	grad.Color = ColorSequence.new(Color3.fromRGB(32, 36, 48), Color3.fromRGB(14, 16, 22))
-	grad.Rotation = 135
+	grad.Color = ColorSequence.new(Color3.fromRGB(25, 21, 43), Color3.fromRGB(12, 12, 21))
+	grad.Rotation = 100
 end
 
 local header = Instance.new("Frame")
-header.Size, header.BackgroundColor3, header.BackgroundTransparency, header.BorderSizePixel, header.Parent = UDim2.new(1, 0, 0, 40), Color3.fromRGB(255,255,255), 0.96, 0, mainFrame
+header.Size, header.BackgroundColor3, header.BackgroundTransparency, header.BorderSizePixel, header.Parent = UDim2.new(1, 0, 0, 49), THEME.sidebar, 0.06, 0, mainFrame
 local headerDiv = Instance.new("Frame", header)
 headerDiv.Position, headerDiv.Size, headerDiv.BackgroundColor3, headerDiv.BackgroundTransparency, headerDiv.BorderSizePixel = UDim2.new(0,0,1,-1), UDim2.new(1,0,0,1), THEME.border, 0.90, 0
 
 local function mkTrafficDot(xPos, col, glyph)
 	local d = Instance.new("TextButton")
-	d.Size, d.Position, d.BackgroundColor3, d.Text, d.TextColor3 = UDim2.fromOffset(12, 12), UDim2.fromOffset(xPos, 14), col, "", Color3.fromRGB(30,18,18)
+	d.Size, d.Position, d.BackgroundColor3, d.Text, d.TextColor3 = UDim2.fromOffset(12, 12), UDim2.fromOffset(xPos, 18), col, "", Color3.fromRGB(30,18,18)
 	d.Font, d.TextSize, d.AutoButtonColor, d.Parent = Enum.Font.GothamBold, 9, false, header
 	addCorner(d, 99) addStroke(d, Color3.fromRGB(0,0,0), 0.78)
 	d.MouseEnter:Connect(function() d.Text = glyph end)
@@ -4394,10 +4394,11 @@ local closeBtn = mkTrafficDot(14, THEME.red, "x")
 local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
-mkLbl(header, UDim2.fromOffset(78, 0), UDim2.fromOffset(195, 40), "B4N HUB | Anime Champions X", THEME.text, 13, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "FARM  •  RAID  •  PERSONAGENS", THEME.muted, 9, false, Enum.Font.GothamSemibold)
 
 local statusPill = Instance.new("Frame", header)
-statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.fromOffset(278, 8), UDim2.new(1, -366, 0, 24), THEME.control, 0.34, 0
+statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
 addCorner(statusPill, 99) addStroke(statusPill, THEME.border, 0.88)
 local statusDot = Instance.new("Frame", statusPill)
 statusDot.Position, statusDot.Size, statusDot.BackgroundColor3, statusDot.BorderSizePixel = UDim2.fromOffset(9, 8), UDim2.fromOffset(8, 8), THEME.green, 0
@@ -4442,41 +4443,41 @@ end
 
 do
 	local bagBtn = Instance.new("TextButton", header)
-	bagBtn.Position, bagBtn.Size, bagBtn.BackgroundColor3, bagBtn.BackgroundTransparency, bagBtn.BorderSizePixel = UDim2.new(1, -80, 0, 8), UDim2.fromOffset(68, 24), THEME.accent, 0.22, 0
+	bagBtn.Position, bagBtn.Size, bagBtn.BackgroundColor3, bagBtn.BackgroundTransparency, bagBtn.BorderSizePixel = UDim2.new(1, -89, 0, 11), UDim2.fromOffset(78, 27), THEME.accent, 0.12, 0
 	bagBtn.Text, bagBtn.TextColor3, bagBtn.Font, bagBtn.TextSize, bagBtn.AutoButtonColor = "Items", THEME.text, Enum.Font.GothamBold, 11, false
 	addCorner(bagBtn, 99) addStroke(bagBtn, THEME.accentSoft, 0.45)
 	bagBtn.MouseButton1Click:Connect(function() task.spawn(state.openItemsBag) end)
 end
 
 local contentRoot = Instance.new("Frame")
-contentRoot.Position, contentRoot.Size, contentRoot.BackgroundTransparency, contentRoot.Parent = UDim2.fromOffset(0, 40), UDim2.new(1, 0, 1, -40), 1, mainFrame
+contentRoot.Position, contentRoot.Size, contentRoot.BackgroundTransparency, contentRoot.Parent = UDim2.fromOffset(0, 49), UDim2.new(1, 0, 1, -49), 1, mainFrame
 
 local sidebar = Instance.new("ScrollingFrame")
-sidebar.Position, sidebar.Size, sidebar.BackgroundColor3, sidebar.BackgroundTransparency, sidebar.BorderSizePixel = UDim2.fromOffset(10, 8), UDim2.new(0, 106, 1, -18), THEME.sidebar, 0.28, 0
+sidebar.Position, sidebar.Size, sidebar.BackgroundColor3, sidebar.BackgroundTransparency, sidebar.BorderSizePixel = UDim2.fromOffset(10, 10), UDim2.new(0, 144, 1, -20), THEME.sidebar, 0.12, 0
 sidebar.ScrollBarThickness, sidebar.AutomaticCanvasSize, sidebar.CanvasSize, sidebar.Parent = 2, Enum.AutomaticSize.Y, UDim2.fromOffset(0,0), contentRoot
 addCorner(sidebar, 10) addStroke(sidebar, THEME.border, 0.88)
-local sbLayout = Instance.new("UIListLayout", sidebar) sbLayout.Padding = UDim.new(0, 4) sbLayout.SortOrder = Enum.SortOrder.LayoutOrder
-local sbPad = Instance.new("UIPadding", sidebar) sbPad.PaddingTop, sbPad.PaddingBottom, sbPad.PaddingLeft, sbPad.PaddingRight = UDim.new(0,7), UDim.new(0,7), UDim.new(0,7), UDim.new(0,7)
+local sbLayout = Instance.new("UIListLayout", sidebar) sbLayout.Padding = UDim.new(0, 6) sbLayout.SortOrder = Enum.SortOrder.LayoutOrder
+local sbPad = Instance.new("UIPadding", sidebar) sbPad.PaddingTop, sbPad.PaddingBottom, sbPad.PaddingLeft, sbPad.PaddingRight = UDim.new(0,12), UDim.new(0,10), UDim.new(0,8), UDim.new(0,8)
 
 local pageHolder = Instance.new("Frame")
-pageHolder.Position, pageHolder.Size, pageHolder.BackgroundTransparency, pageHolder.Parent = UDim2.fromOffset(126, 8), UDim2.new(1, -136, 1, -18), 1, contentRoot
+pageHolder.Position, pageHolder.Size, pageHolder.BackgroundTransparency, pageHolder.Parent = UDim2.fromOffset(167, 10), UDim2.new(1, -179, 1, -20), 1, contentRoot
 
 local activePopup = nil
 local function closeActiveDropdown() if activePopup then activePopup:Destroy() activePopup = nil end end
 
 local function createCard(parent, pos, size, scrollable)
 	local c = Instance.new(scrollable and "ScrollingFrame" or "Frame")
-	c.Position, c.Size, c.BackgroundColor3, c.BackgroundTransparency, c.BorderSizePixel, c.Parent = pos, size, THEME.card, 0.30, 0, parent
+	c.Position, c.Size, c.BackgroundColor3, c.BackgroundTransparency, c.BorderSizePixel, c.Parent = pos, size, THEME.card, 0.09, 0, parent
 	if scrollable then c.ScrollBarThickness = 3 c.AutomaticCanvasSize = Enum.AutomaticSize.Y c.CanvasSize = UDim2.fromOffset(0,0) end
-	addCorner(c, 10) addStroke(c, THEME.border, 0.88)
+	addCorner(c, 11) addStroke(c, THEME.border, 0.91)
 	return c
 end
 
 local function createToggleRow(parent, labelText, pos, size, initialVal, accentColor, onChange)
 	local val = initialVal
 	local btn = Instance.new("TextButton")
-	btn.Position, btn.Size, btn.BackgroundColor3, btn.BackgroundTransparency, btn.Text, btn.AutoButtonColor, btn.Parent = pos, size, THEME.control, 0.24, "", false, parent
-	addCorner(btn, 7) addStroke(btn, THEME.border, 0.91)
+	btn.Position, btn.Size, btn.BackgroundColor3, btn.BackgroundTransparency, btn.Text, btn.AutoButtonColor, btn.Parent = pos, size, THEME.control, 0.18, "", false, parent
+	addCorner(btn, 8) addStroke(btn, THEME.border, 0.94)
 	local lbl = mkLbl(btn, UDim2.fromOffset(10, 0), UDim2.new(1, -48, 1, 0), labelText, THEME.text, 11, false, Enum.Font.GothamSemibold)
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
 	local pill = Instance.new("Frame")
@@ -4502,7 +4503,7 @@ local function createPrimaryButton(parent, text, pos, size, color, onClick)
 	local btn = Instance.new("TextButton")
 	btn.Position, btn.Size, btn.BackgroundColor3, btn.BackgroundTransparency, btn.Text, btn.TextColor3 = pos, size, color or THEME.accent, 0.14, text, Color3.fromRGB(255,255,255)
 	btn.Font, btn.TextSize, btn.AutoButtonColor, btn.Parent = Enum.Font.GothamBold, 11, false, parent
-	addCorner(btn, 7) addStroke(btn, THEME.border, 0.82)
+	addCorner(btn, 8) addStroke(btn, THEME.border, 0.90)
 	btn.MouseEnter:Connect(function() uiTween(btn, 0.12, { BackgroundTransparency = 0.04 }) end)
 	btn.MouseLeave:Connect(function() uiTween(btn, 0.12, { BackgroundTransparency = 0.14 }) end)
 	if onClick then btn.MouseButton1Click:Connect(onClick) end
@@ -4623,9 +4624,11 @@ local function createTab(name, order)
 	local active = (name == state.activeTab)
 	local b = Instance.new("TextButton")
 	b.Size, b.LayoutOrder, b.BackgroundColor3, b.BackgroundTransparency, b.Text, b.TextColor3, b.Font, b.TextSize, b.AutoButtonColor, b.Parent =
-		UDim2.new(1,0,0,30), order, active and THEME.accent or THEME.control, active and 0.18 or 0.58, name, active and THEME.text or THEME.muted, active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 11, false, sidebar
-	addCorner(b, 7)
-	tabStrokes[name] = addStroke(b, active and THEME.accentSoft or THEME.border, active and 0.55 or 1)
+		UDim2.new(1,0,0,35), order, active and THEME.accent or THEME.control, active and 0.12 or 0.60, name, active and THEME.text or THEME.muted, active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 12, false, sidebar
+	addCorner(b, 8)
+	b.TextXAlignment = Enum.TextXAlignment.Left
+	b.Text = "   " .. name
+	tabStrokes[name] = addStroke(b, active and THEME.accentSoft or THEME.border, active and 0.42 or 1)
 	tabButtons[name] = b
 	b.MouseButton1Click:Connect(function()
 		closeActiveDropdown() state.activeTab = name
@@ -4650,7 +4653,7 @@ local function makeSubTabBtn(parent, holder, btnMap, viewMap, key, label, idx, t
 	local sel = (key == activeK)
 	local b = Instance.new("TextButton")
 	b.Position, b.Size, b.BackgroundColor3, b.BackgroundTransparency, b.Text, b.TextColor3, b.Font, b.TextSize, b.AutoButtonColor, b.Parent =
-		UDim2.new((idx-1)*w, idx>1 and 2 or 0, 0, 0), UDim2.new(w, (idx>1 and idx<total) and -4 or -2, 1, 0), sel and THEME.accent or THEME.card, sel and 0.18 or 0.36, label, sel and THEME.text or THEME.muted, Enum.Font.GothamBold, 11, false, parent
+		UDim2.new((idx-1)*w, idx>1 and 2 or 0, 0, 0), UDim2.new(w, (idx>1 and idx<total) and -4 or -2, 1, 0), sel and THEME.accent or THEME.card, sel and 0.10 or 0.28, label, sel and THEME.text or THEME.muted, Enum.Font.GothamBold, 11, false, parent
 	addCorner(b, 7) addStroke(b, THEME.border, 0.89) btnMap[key] = b
 	b.MouseButton1Click:Connect(function()
 		closeActiveDropdown()
