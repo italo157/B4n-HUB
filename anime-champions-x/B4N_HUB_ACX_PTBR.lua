@@ -888,42 +888,136 @@ do
 		if type(state.christmasGiftArea) == "string" and state.christmasGiftArea ~= "" then
 			worlds[state.christmasGiftArea] = true
 		end
+        -- The event state is not always populated, even while breakable presents
+        -- are visibly spawned. Discover actual live gift enemies as a fallback.
+        local detected=state.giftScanLiveModels and state.giftScanLiveModels() or {}
+        if #detected>0 then
+            for _,target in ipairs(detected) do
+                local hum=target.Parent and target:FindFirstChildOfClass("Humanoid")
+                if target.Parent and (not hum or hum.Health>0) then
+                    local wid=worldOfInstance(target) or
+                        (LocalPlayer:GetAttribute("OverworldWorldId") or resolveWorldName("Current"))
+                    if type(wid)=="string" and wid~="" then
+                        worlds[wid]=true
+                    end
+                end
+            end
+            state.giftDetectionSource="Presente visivel no mapa"
+        elseif next(worlds) then
+            state.giftDetectionSource="Evento anunciado"
+        else
+            state.giftDetectionSource="Aguardando presentes"
+        end
 		return worlds
 	end
 
 	state.giftGetWorlds = getStandingChristmasGiftWorlds
 
-	local function isChristmasGiftModel(inst, worldId)
-		if not inst or not inst.Parent then return false end
-		if worldId and not isModelInWorld(inst, worldId) then return false end
-		local n = inst.Name:lower()
-		local cid = tostring(inst:GetAttribute("CharacterId") or ""):lower()
-		return n:find("christmas_gift") ~= nil or n:find("christmas gift") ~= nil or cid:find("christmas_gift") ~= nil or inst:HasTag("ChristmasGift")
-	end
 
-	local function findChristmasGiftTarget(worldId)
-		local hostiles = scanEcsUnits()
-		for mdl in pairs(hostiles) do
-			if isChristmasGiftModel(mdl, worldId) then
-				local hrp = mdl:FindFirstChild("HumanoidRootPart") or mdl.PrimaryPart or mdl:FindFirstChildWhichIsA("BasePart")
-				if hrp then return mdl, hrp, true end
-			end
-		end
-		for _, child in ipairs(workspace:GetDescendants()) do
-			if child:IsA("Model") and not isChampionModel(child) and isChristmasGiftModel(child, worldId) then
-				local hum = child:FindFirstChildOfClass("Humanoid")
-				if not hum or hum.Health > 0 then
-					local hrp = child:FindFirstChild("HumanoidRootPart") or child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")
-					if hrp then return child, hrp, false end
-				end
-			end
-		end
-		return nil, nil, false
-	end
+    -- Identify live, breakable gifts from names, IDs, tags and hostile ECS units.
+    -- Decorative Christmas props without enemy/health markers are excluded.
+    local function b4nGiftNameLike(inst)
+        if not inst then return false end
+        local name=tostring(inst.Name or ""):lower()
+        local parts={name}
+        for _,key in ipairs({"CharacterId","EnemyId","UnitId","MonsterId","TypeId","DisplayName"}) do
+            local ok,v=pcall(function()return inst:GetAttribute(key)end)
+            if ok and v then table.insert(parts,tostring(v):lower()) end
+        end
+        local label=table.concat(parts," "):gsub("[^%w]","")
+        return label:find("christmasgift",1,true)~=nil
+            or label:find("xmasgift",1,true)~=nil
+            or label:find("holidaygift",1,true)~=nil
+            or label:find("giftbox",1,true)~=nil
+            or label:find("presentbox",1,true)~=nil
+            or label:find("christmaspresent",1,true)~=nil
+            or label:find("xmaspresent",1,true)~=nil
+            or label:find("gift",1,true)~=nil
+            or label:find("present",1,true)~=nil
+    end
+    local function b4nGiftTagged(inst)
+        if not inst then return false end
+        for _,tag in ipairs({"ChristmasGift","ChristmasGifts","HolidayGift","XmasGift","GiftEnemy"}) do
+            local ok,yes=pcall(function()return inst:HasTag(tag)end)
+            if ok and yes then return true end
+        end
+        return false
+    end
+    local b4nGiftCache={time=-100,models={}}
+    local function b4nGiftScanLiveModels(force)
+        if not force and (os.clock()-b4nGiftCache.time)<2 then return b4nGiftCache.models end
+        local found,seen={},{}
+        local hostiles=scanEcsUnits()
+        local function consider(model,fromTaggedPart)
+            if not model or seen[model] or not model.Parent or not model:IsA("Model") then return end
+            seen[model]=true
+            local nameMatch=b4nGiftNameLike(model)
+            local tagMatch=fromTaggedPart==true or b4nGiftTagged(model)
+            if not nameMatch and not tagMatch then return end
+            local hum=model:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health<=0 then return end
+            local enemy=(hostiles[model]~=nil)
+            -- A name alone is ambiguous: decorative gifts must not be attacked.
+            local strongName=model.Name:lower():gsub("[^%w]","")
+            local hasRoot=model:FindFirstChild("HumanoidRootPart")~=nil
+            local hp=model:GetAttribute("Health") or model:GetAttribute("MaxHealth")
+            local strongEnemy=hasRoot and (strongName:find("christmasgift",1,true)
+                or strongName:find("xmasgift",1,true)
+                or strongName:find("giftbox",1,true))
+            if not (enemy or tagMatch or hum or hp or strongEnemy) then return end
+            if isChampionModel(model) then return end
+            local part=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+                or model:FindFirstChildWhichIsA("BasePart",true)
+            if part then table.insert(found,model) end
+        end
+        for model in pairs(hostiles) do consider(model) end
+        for _,tag in ipairs({"ChristmasGift","ChristmasGifts","HolidayGift","XmasGift","GiftEnemy"}) do
+            for _,inst in ipairs(CollectionService:GetTagged(tag)) do
+                local model=inst:IsA("Model") and inst or inst:FindFirstAncestorOfClass("Model")
+                consider(model,true)
+            end
+        end
+        -- Workspaces may not expose Christmas models through the client gift state.
+        -- Cache this expensive fallback for 2s to keep Potato PCs responsive.
+        for _,inst in ipairs(workspace:GetDescendants()) do
+            if inst:IsA("Model") then
+                -- Fast name prefilter: skip six attribute lookups for most
+                -- world models on low-spec PCs.
+                local n=inst.Name:lower()
+                if n:find("gift",1,true) or n:find("present",1,true)
+                    or n:find("xmas",1,true) or n:find("christmas",1,true) then
+                    consider(inst)
+                end
+            end
+        end
+        b4nGiftCache.time=os.clock()
+        b4nGiftCache.models=found
+        return found
+    end
+    state.giftScanLiveModels=b4nGiftScanLiveModels
+
+    local function isChristmasGiftModel(inst,worldId)
+        if not inst or not inst.Parent then return false end
+        if worldId and worldId~="All" and not isModelInWorld(inst,worldId) then return false end
+        return b4nGiftTagged(inst) or b4nGiftNameLike(inst)
+    end
+    local function findChristmasGiftTarget(worldId)
+        -- Cached live model detection is shared with event discovery.
+        for _,model in ipairs(b4nGiftScanLiveModels()) do
+            local hum=model.Parent and model:FindFirstChildOfClass("Humanoid")
+            if (not hum or hum.Health>0) and isChristmasGiftModel(model,worldId) then
+                local part=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+                    or model:FindFirstChildWhichIsA("BasePart",true)
+                if part then return model,part,true end
+            end
+        end
+        return nil,nil,false
+    end
 
 	function state.claimChristmasGiftsInOverworld(statusLabel)
 		local targetWorlds = getStandingChristmasGiftWorlds()
 		if next(targetWorlds) == nil then
+            state.giftLastResult="Nao foi encontrado inimigo-presente; procurando novamente"
 			state.christmasGiftArea = nil
 			return 0
 		end
@@ -938,8 +1032,13 @@ do
 			local giftModel, gHrp = findChristmasGiftTarget(worldId)
 			if not giftModel then
 				task.wait(0.5)
-				giftModel, gHrp = findChristmasGiftTarget(worldId)
+                if state.giftScanLiveModels then state.giftScanLiveModels(true) end
+				giftModel,gHrp=findChristmasGiftTarget(worldId)
 			end
+            if not giftModel and resolveWorldName("Current")==worldId then
+                -- Some maps place enemies outside the Maps bounding box.
+                giftModel,gHrp=findChristmasGiftTarget("All")
+            end
 			if giftModel and gHrp then
                 local confirmed = false
 				local startAt = os.clock()
@@ -1829,8 +1928,8 @@ function state.giftDetectDue()
     local worlds=state.giftGetWorlds and state.giftGetWorlds() or {}
     local now=os.time()
     local tick=math.floor(now/1800)*1800
-    -- A completed fixed-time event must not rearm from stale client-world data.
-    if not state.giftEventPending and (tonumber(state.giftHandledTickUnix) or 0)==tick then return false end
+    -- Live enemies always take priority, even if a previous attempt
+    -- incorrectly marked the current window complete.
     if type(worlds)=="table" and next(worlds)~=nil then
         if not state.giftEventPending then
             state.giftActiveTickUnix=tick
@@ -1840,6 +1939,8 @@ function state.giftDetectDue()
         end
         return true
     end
+    if not state.giftEventPending
+        and (tonumber(state.giftHandledTickUnix) or 0)==tick then return false end
     if state.giftEventPending then
         if (tonumber(state.giftBusyUntilUnix) or 0) < now then
             state.giftHandledTickUnix=state.giftActiveTickUnix
@@ -1875,6 +1976,7 @@ function state.giftStatusText()
     local est=b4nGiftEstimatedRaidTime()
     local nextText=string.format("%02d:%02d",math.floor(s/60),s%60)
     return "Caixas: "..nextText.." ("..confidence..")"..
+        "\nDeteccao: "..tostring(state.giftDetectionSource or "Aguardando")..
         "\nRaid media: "..tostring(math.floor(tonumber(state.giftRaidAverageSec) or 360)).."s / estimativa: "..est.."s"..
         "\nAmostras: "..count.." | Reserva: "..tostring(state.giftSafetyBufferSec).."s"..
         "\n"..tostring(state.giftLastResult or "")
@@ -4350,11 +4452,13 @@ local function b4nFpsApplyObject(obj)
         b4nFpsKeep(obj,"StarCount",0)
     end
     if state.fpsGraySky and obj:IsA("Atmosphere") then
-        b4nFpsKeep(obj,"Color",Color3.fromRGB(145,145,145))
-        b4nFpsKeep(obj,"Decay",Color3.fromRGB(145,145,145))
-        b4nFpsKeep(obj,"Density",0.95)
-        b4nFpsKeep(obj,"Haze",10)
+        -- v1.3.3: sky-only desaturation. Keep atmospheric scattering faint
+        -- rather than coloring the entire map with heavy fog.
+        b4nFpsKeep(obj,"Color",Color3.fromRGB(183,183,183))
+        b4nFpsKeep(obj,"Density",0.08)
+        b4nFpsKeep(obj,"Haze",0)
         b4nFpsKeep(obj,"Glare",0)
+        -- Never override Decay: it can desaturate distant world geometry.
     end
     if state.fpsVegetation then
         if obj:IsA("Terrain") then
@@ -4441,11 +4545,8 @@ local function b4nFpsRefresh()
                 b4nFpsApplyObject(obj)
             end
         end
-        b4nFpsKeep(B4N_FPS_LIGHTING,"FogColor",Color3.fromRGB(145,145,145))
-        b4nFpsKeep(B4N_FPS_LIGHTING,"FogEnd",650)
-        b4nFpsKeep(B4N_FPS_LIGHTING,"FogStart",100)
-        b4nFpsKeep(B4N_FPS_LIGHTING,"OutdoorAmbient",Color3.fromRGB(145,145,145))
-        b4nFpsKeep(B4N_FPS_LIGHTING,"Ambient",Color3.fromRGB(145,145,145))
+        -- No FogColor/FogEnd/FogStart/Ambient/OutdoorAmbient edits:
+        -- these affect the WHOLE WORLD, not just the background sky.
     end
     if state.fpsVegetation then b4nFpsApplyObject(workspace.Terrain) end
     local processed = 0
@@ -5005,7 +5106,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.2  |  PAINEL CORRIGIDO", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.4  |  NATAL DETECCAO + CEU", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -6357,7 +6458,11 @@ do
 	local cgEv = net and net:FindFirstChild("ChristmasGifts_Appeared")
 	if cgEv and cgEv:IsA("RemoteEvent") then
 		table.insert(state.connections, cgEv.OnClientEvent:Connect(function(areaId)
-			state.christmasGiftArea = areaId
+            if type(areaId)=="table" then
+                state.christmasGiftArea=areaId.worldId or areaId.areaId or areaId.world
+            else
+                state.christmasGiftArea=areaId
+            end
 			state.lastChristmasGiftCheck = 0
 		end))
 	end
@@ -6421,7 +6526,10 @@ function state.mainStep()
         saveConfig()
     end
     if state.autoChristmasGifts and state.giftDetectDue then state.giftDetectDue() end
-	if state.autoRaid or state.autoStage or state.autoTower or (state.fullAutoQuest and state.includeStageQuests) then stepAutoRaidAndStage(statusBadge) end
+	if state.autoRaid or state.autoStage or state.autoTower or state.autoChristmasGifts
+        or (state.fullAutoQuest and state.includeStageQuests) then
+        stepAutoRaidAndStage(statusBadge)
+    end
 	if not state.running then return end
 	if state.restoreIdentity then state.restoreIdentity() end
 			if gm == "overworld" then
