@@ -1467,9 +1467,54 @@ local function dualSame(a, b)
     return true
 end
 local function dualCurrent()
+    local function normalize(entry)
+        if type(entry) ~= "table" then return nil end
+        local result, used = {}, {}
+        for _, value in ipairs(entry) do
+            local id = type(value) == "table" and (value.uid or value.UID or value.championUid) or value
+            if (type(id) == "string" or type(id) == "number") and not used[id] then
+                used[id] = true
+                table.insert(result, id)
+            end
+        end
+        return #result > 0 and result or nil
+    end
     local snap = getDataSnapshot()
-    if not snap or type(snap.EquippedChampions) ~= "table" then return nil end
-    return dualCopy(snap.EquippedChampions)
+    local ids = snap and normalize(snap.EquippedChampions)
+    if ids then return ids end
+    if snap and type(snap.data) == "table" then
+        ids = normalize(snap.data.EquippedChampions)
+        if ids then return ids end
+    end
+    -- Some builds expose equipped units through Fusion rather than the store.
+    local fusion = ClientDataService and ClientDataService.Fusion
+    if type(fusion) == "table" then
+        local fu = safeRequire(ReplicatedStorage:FindFirstChild("Packages") and ReplicatedStorage.Packages:FindFirstChild("Fusion"))
+        if fu and type(fu.peek) == "function" then
+            for _, key in ipairs({"EquippedChampions", "EquippedChampionUids", "EquippedUnits"}) do
+                if fusion[key] then
+                    local ok, value = pcall(fu.peek, fusion[key])
+                    if ok then
+                        ids = normalize(value)
+                        if ids then return ids end
+                    end
+                end
+            end
+        end
+    end
+    -- Conservative fallback: inspect only matching snapshots with champion inventory.
+    if type(getgc) == "function" then
+        local ok, objects = pcall(getgc, true)
+        if ok and type(objects) == "table" then
+            for _, obj in ipairs(objects) do
+                if type(obj) == "table" and type(rawget(obj, "Champions")) == "table" then
+                    ids = normalize(rawget(obj, "EquippedChampions"))
+                    if ids then return ids end
+                end
+            end
+        end
+    end
+    return nil
 end
 -- Saved team slots are read from live ClientData, never assumed 1..5 are filled.
 local function dualMembers(entry, known)
@@ -1531,10 +1576,15 @@ local function dualTeamChoices()
 end
 local function dualCapture(kind)
     local a = dualCurrent()
-    if not a or #a == 0 then state.dualTeamStatus = "Capture failed (no equipped team)" return false end
+    if not a or #a == 0 then
+        state.dualTeamStatus = "Captura falhou: equipe equipada nao encontrada no cliente"
+        warn("[B4N] Equipe equipada indisponivel; nenhum preset foi alterado.")
+        return false
+    end
     if kind == "combat" then state.combatTeamIds = a else state.dropTeamIds = a end
-    state.dualTeamStatus = "Saved " .. kind .. " preset (" .. #a .. ")"
-    saveConfig()
+    local saved, reason = saveConfig()
+    state.dualTeamStatus = (saved and "Equipe capturada e salva: " or "Equipe capturada; erro ao salvar: ") .. kind .. " (" .. #a .. ")"
+    if not saved then warn("[B4N] Falha ao salvar:", tostring(reason)) end
     return true
 end
 local function dualSwitch(target)
@@ -3015,9 +3065,19 @@ local function getRaidChoices()
 end
 
 local function getRaidTierChoices()
-	local out = { { label = "Intro (Tier 0)", value = 0 } }
-	for i = 1, 15 do table.insert(out, { label = "Tier " .. i, value = i }) end
-	return out
+    local out = { { label = "Introducao (Nivel 0)", value = 0 } }
+    -- No static 15-tier cap. Game server validates allowed tiers.
+    local maxTier = 100
+    if RaidRunConfig then
+        for _, key in ipairs({"maxTier", "maxRaidTier", "MAX_TIER", "MaxTier"}) do
+            local value = tonumber(RaidRunConfig[key])
+            if value and value > 15 then maxTier = math.min(500, math.floor(value)) break end
+        end
+    end
+    for i = 1, maxTier do
+        table.insert(out, { label = "Nivel " .. i, value = i })
+    end
+    return out
 end
 
 local function getStageMissionChoices()
