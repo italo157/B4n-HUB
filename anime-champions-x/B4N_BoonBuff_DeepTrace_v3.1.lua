@@ -20,9 +20,19 @@ local function b4nDeepTraceExistingGui()
 end
 local b4nExistingInspector=b4nDeepTraceExistingGui()
 if b4nExistingInspector then
-    pcall(function() b4nExistingInspector.Enabled=true end)
-    print("[B4N DeepTrace] Ja aberto; nova execucao ignorada.")
-    return
+    local pane=b4nExistingInspector:FindFirstChild("Painel")
+    if pane and pane:IsA("GuiObject") then
+        pcall(function()
+            b4nExistingInspector.Enabled=true
+            b4nExistingInspector.DisplayOrder=100000
+            pane.Visible=true
+            pane.Position=UDim2.new(1,-486,0,62)
+        end)
+        print("[B4N DeepTrace] Painel antigo restaurado e coleta preservada.")
+        return
+    end
+    -- An incomplete old GUI must not hide the newly loaded inspector.
+    pcall(function() b4nExistingInspector:Destroy() end)
 end
 local b4nInspectorBootEnv=(type(getgenv)=="function" and getgenv()) or _G
 local b4nInspectorNow=os.clock()
