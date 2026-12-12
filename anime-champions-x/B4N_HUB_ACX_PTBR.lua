@@ -4328,7 +4328,7 @@ for _, obj in ipairs(screenGui:GetDescendants()) do
 end
 
 
-local WINDOW_W, WINDOW_H = 908, 560
+local WINDOW_W, WINDOW_H = 950, 595
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -4378,6 +4378,10 @@ end
 
 local header = Instance.new("Frame")
 header.Size, header.BackgroundColor3, header.BackgroundTransparency, header.BorderSizePixel, header.Parent = UDim2.new(1, 0, 0, 49), THEME.sidebar, 0.06, 0, mainFrame
+local b4nHeaderGlow = Instance.new("Frame", header)
+b4nHeaderGlow.Name = "B4N_Acento"
+b4nHeaderGlow.Size, b4nHeaderGlow.Position = UDim2.new(1,0,0,2), UDim2.new(0,0,0,0)
+b4nHeaderGlow.BackgroundColor3, b4nHeaderGlow.BorderSizePixel = THEME.accent, 0
 local headerDiv = Instance.new("Frame", header)
 headerDiv.Position, headerDiv.Size, headerDiv.BackgroundColor3, headerDiv.BackgroundTransparency, headerDiv.BorderSizePixel = UDim2.new(0,0,1,-1), UDim2.new(1,0,0,1), THEME.border, 0.90, 0
 
@@ -4395,7 +4399,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.5  •  NOVA INTERFACE", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.6  |  B4N EDITION", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -4457,7 +4461,7 @@ sidebar.Position, sidebar.Size, sidebar.BackgroundColor3, sidebar.BackgroundTran
 sidebar.ScrollBarThickness, sidebar.AutomaticCanvasSize, sidebar.CanvasSize, sidebar.Parent = 2, Enum.AutomaticSize.Y, UDim2.fromOffset(0,0), contentRoot
 addCorner(sidebar, 10) addStroke(sidebar, THEME.border, 0.96)
 local navCaption = mkLbl(contentRoot, UDim2.fromOffset(19, 8), UDim2.fromOffset(176, 15),
-    "ENCONTRE UMA FUNÇÃO", THEME.muted, 10, false, Enum.Font.GothamBold)
+    "NAVEGAÇÃO", THEME.muted, 10, false, Enum.Font.GothamBold)
 local b4nSearchBox = Instance.new("TextBox", contentRoot)
 b4nSearchBox.Name = "B4N_Busca"
 b4nSearchBox.Position, b4nSearchBox.Size = UDim2.fromOffset(12, 29), UDim2.fromOffset(188, 37)
@@ -4468,7 +4472,7 @@ b4nSearchBox.ClearTextOnFocus = false
 b4nSearchBox.Font, b4nSearchBox.TextSize = Enum.Font.Gotham, 13
 b4nSearchBox.TextColor3, b4nSearchBox.PlaceholderColor3 = THEME.text, THEME.muted
 b4nSearchBox.TextXAlignment, b4nSearchBox.Text = Enum.TextXAlignment.Left, ""
-b4nSearchBox.PlaceholderText = "   Buscar categoria..."
+b4nSearchBox.PlaceholderText = "Buscar função..."
 addCorner(b4nSearchBox, 9) addStroke(b4nSearchBox, THEME.border, 0.94)
 local b4nSearchPad = Instance.new("UIPadding", b4nSearchBox)
 b4nSearchPad.PaddingLeft = UDim.new(0, 10)
@@ -4483,7 +4487,7 @@ local function closeActiveDropdown() if activePopup then activePopup:Destroy() a
 
 local B4N_CARDS = {}
 local B4N_CARD_TITLES = {
-    "Auto Farm", "Combate", "Chefes do Mundo", "Baús e Reparos",
+    "Farm Automático", "Combate e Prioridades", "Chefes do Mundo", "Baús e Reparos",
     "Missões Automáticas", "Tipos de Missões", "Teleportes", "Comerciantes",
     "Recompensas", "Códigos e Presentes", "Invocação Rápida", "Proteção de Personagens",
     "Atributos", "Passivas", "Equipe de Drop", "Auto Raid", "Regras da Raid",
@@ -4650,9 +4654,13 @@ local function createDropdown(opts)
 end
 
 local B4N_NAV_TITLES = {
-    Farm = "Farm de Mobs", Quests = "Missões", World = "Teleportes",
-    Rewards = "Recompensas", Summon = "Invocações", Units = "Personagens",
-    Raids = "Raids e Torres", Config = "Configurações"
+    Inicio = "Início", Farm = "Auto Farm", Quests = "Missões", World = "Teleportes",
+    Rewards = "Recompensas", Summon = "Invocações", Units = "Equipes e Personagens",
+    Raids = "Raids", Config = "Configurações"
+}
+local B4N_NAV_ICONS = {
+    Inicio = "⌂", Farm = "⚡", Quests = "✓", World = "◈",
+    Rewards = "✦", Summon = "✧", Units = "♧", Raids = "⚔", Config = "⚙"
 }
 local pages, tabButtons, tabStrokes = {}, {}, {}
 local function createTab(name, order)
@@ -4663,7 +4671,7 @@ local function createTab(name, order)
 		UDim2.new(1,0,0,40), order, active and THEME.accent or THEME.control, active and 0.20 or 0.72, name, active and THEME.text or THEME.muted, active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 12, false, sidebar
 	addCorner(b, 8)
 	b.TextXAlignment = Enum.TextXAlignment.Left
-	b.Text = "   " .. (B4N_NAV_TITLES[name] or name)
+	b.Text = "  " .. (B4N_NAV_ICONS[name] or "•") .. "   " .. (B4N_NAV_TITLES[name] or name)
 	tabStrokes[name] = addStroke(b, active and THEME.accentSoft or THEME.border, active and 0.42 or 1)
 	tabButtons[name] = b
 	b.MouseButton1Click:Connect(function()
@@ -4680,6 +4688,7 @@ local function createTab(name, order)
 	return p
 end
 
+createTab("Inicio",0)
 createTab("Farm",1) createTab("Quests",2) createTab("World",3) createTab("Rewards",4)
 createTab("Summon",5) createTab("Units",6) createTab("Raids",7) createTab("Config",8)
 b4nSearchBox:GetPropertyChangedSignal("Text"):Connect(function()
@@ -5803,6 +5812,70 @@ function state.mainStep()
 				else cancelActiveTween() statusBadge.Text = "  Waiting for character..." end
 			end
 end
+-- B4N HUB v0.6: Home dashboard powered by the existing state and game snapshot.
+do
+    local home = pages.Inicio
+    local hero = Instance.new("Frame", home)
+    hero.Position, hero.Size = UDim2.fromOffset(0,0), UDim2.new(1,0,0,102)
+    hero.BackgroundColor3, hero.BackgroundTransparency, hero.BorderSizePixel = THEME.sidebar, 0.04, 0
+    addCorner(hero, 13) addStroke(hero, THEME.accentSoft, 0.64)
+    local heroTitle = mkLbl(hero, UDim2.fromOffset(19,13), UDim2.new(1,-36,0,31), "B4N HUB  |  Painel de Controle",
+        THEME.text, 19, false, Enum.Font.GothamBold)
+    mkLbl(hero, UDim2.fromOffset(19,47), UDim2.new(1,-36,0,25),
+        "Automacao de Raids, farm, equipes e recompensas.", THEME.muted, 12, false)
+    mkLbl(hero, UDim2.fromOffset(19,78), UDim2.new(1,-36,0,14),
+        "TODAS AS ESTATISTICAS ABAIXO SAO LIDAS DO JOGO", THEME.accentSoft, 9, false, Enum.Font.GothamBold)
+
+    local tiles = {}
+    local names = {"Raid", "Combate", "Equipe de Drop", "Farm"}
+    for i, name in ipairs(names) do
+        local tile = Instance.new("Frame",home)
+        tile.Position = UDim2.new((i-1)*0.25, i==1 and 0 or 6,0,113)
+        tile.Size = UDim2.new(0.25,-8,0,88)
+        tile.BackgroundColor3, tile.BackgroundTransparency, tile.BorderSizePixel = THEME.card, 0.04,0
+        addCorner(tile,11) addStroke(tile,THEME.border,0.92)
+        mkLbl(tile,UDim2.fromOffset(12,12),UDim2.new(1,-24,0,17),name,THEME.muted,11,false,Enum.Font.GothamBold)
+        tiles[i]=mkLbl(tile,UDim2.fromOffset(12,33),UDim2.new(1,-24,0,43),"--",THEME.text,15,false,Enum.Font.GothamBold)
+    end
+    local quick = Instance.new("Frame",home)
+    quick.Position, quick.Size = UDim2.fromOffset(0,213),UDim2.new(1,0,1,-213)
+    quick.BackgroundColor3,quick.BackgroundTransparency,quick.BorderSizePixel = THEME.card,0.06,0
+    addCorner(quick,12) addStroke(quick,THEME.border,0.9)
+    mkLbl(quick,UDim2.fromOffset(18,14),UDim2.new(1,-36,0,26),
+        "Acesso rapido",THEME.text,15,false,Enum.Font.GothamBold)
+    local function gotoTab(name)
+        closeActiveDropdown()
+        state.activeTab = name
+        for key, pg in pairs(pages) do pg.Visible = key == name end
+        for key, button in pairs(tabButtons) do
+            local selected = key == name
+            button.BackgroundColor3 = selected and THEME.accent or THEME.control
+            button.BackgroundTransparency = selected and 0.20 or 0.72
+            button.TextColor3 = selected and THEME.text or THEME.muted
+        end
+    end
+    local buttons={{"Auto Raid","Raids"},{"Farm Automatico","Farm"},{"Gerenciar Equipes","Units"},{"Configuracoes","Config"}}
+    for i, pair in ipairs(buttons) do
+        local b = createPrimaryButton(quick,pair[1],
+            UDim2.new(0.5*((i-1)%2),10,0,57+math.floor((i-1)/2)*60),
+            UDim2.new(0.5,-20,0,46),
+            i==1 and THEME.accent or THEME.control,
+            function() gotoTab(pair[2]) end)
+        b.TextSize = 13
+    end
+    local smartText=mkLbl(quick,UDim2.new(0,18,1,-50),UDim2.new(1,-36,0,36),
+        "Melhor Time Inteligente: planejado para a proxima atualizacao.",THEME.muted,11,true)
+    task.spawn(function()
+        while state.running and home.Parent do
+            tiles[1].Text=state.autoRaid and "ATIVA" or "DESLIGADA"
+            tiles[2].Text=state.combatTeamIndex>0 and ("Equipe "..state.combatTeamIndex) or "Manual"
+            tiles[3].Text=state.dropTeamIndex>0 and ("Equipe "..state.dropTeamIndex) or "Manual"
+            tiles[4].Text=state.autoFarm and "ATIVO" or "DESLIGADO"
+            task.wait(1)
+        end
+    end)
+end
+
 -- B4N HUB: accordion-like card headers, preserving all existing control callbacks.
 local function b4nInstallCardSections()
     for idx, card in ipairs(B4N_CARDS) do
