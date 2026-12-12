@@ -4328,7 +4328,7 @@ for _, obj in ipairs(screenGui:GetDescendants()) do
 end
 
 
-local WINDOW_W, WINDOW_H = 782, 460
+local WINDOW_W, WINDOW_H = 908, 560
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -4395,7 +4395,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "FARM  •  RAID  •  PERSONAGENS", THEME.muted, 9, false, Enum.Font.GothamSemibold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.5  •  NOVA INTERFACE", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -4453,24 +4453,55 @@ local contentRoot = Instance.new("Frame")
 contentRoot.Position, contentRoot.Size, contentRoot.BackgroundTransparency, contentRoot.Parent = UDim2.fromOffset(0, 49), UDim2.new(1, 0, 1, -49), 1, mainFrame
 
 local sidebar = Instance.new("ScrollingFrame")
-sidebar.Position, sidebar.Size, sidebar.BackgroundColor3, sidebar.BackgroundTransparency, sidebar.BorderSizePixel = UDim2.fromOffset(10, 10), UDim2.new(0, 144, 1, -20), THEME.sidebar, 0.12, 0
+sidebar.Position, sidebar.Size, sidebar.BackgroundColor3, sidebar.BackgroundTransparency, sidebar.BorderSizePixel = UDim2.fromOffset(12, 79), UDim2.new(0, 188, 1, -91), THEME.sidebar, 0.08, 0
 sidebar.ScrollBarThickness, sidebar.AutomaticCanvasSize, sidebar.CanvasSize, sidebar.Parent = 2, Enum.AutomaticSize.Y, UDim2.fromOffset(0,0), contentRoot
-addCorner(sidebar, 10) addStroke(sidebar, THEME.border, 0.88)
+addCorner(sidebar, 10) addStroke(sidebar, THEME.border, 0.96)
+local navCaption = mkLbl(contentRoot, UDim2.fromOffset(19, 8), UDim2.fromOffset(176, 15),
+    "ENCONTRE UMA FUNÇÃO", THEME.muted, 10, false, Enum.Font.GothamBold)
+local b4nSearchBox = Instance.new("TextBox", contentRoot)
+b4nSearchBox.Name = "B4N_Busca"
+b4nSearchBox.Position, b4nSearchBox.Size = UDim2.fromOffset(12, 29), UDim2.fromOffset(188, 37)
+b4nSearchBox.BackgroundColor3 = THEME.control
+b4nSearchBox.BackgroundTransparency = 0.06
+b4nSearchBox.BorderSizePixel = 0
+b4nSearchBox.ClearTextOnFocus = false
+b4nSearchBox.Font, b4nSearchBox.TextSize = Enum.Font.Gotham, 13
+b4nSearchBox.TextColor3, b4nSearchBox.PlaceholderColor3 = THEME.text, THEME.muted
+b4nSearchBox.TextXAlignment, b4nSearchBox.Text = Enum.TextXAlignment.Left, ""
+b4nSearchBox.PlaceholderText = "   Buscar categoria..."
+addCorner(b4nSearchBox, 9) addStroke(b4nSearchBox, THEME.border, 0.94)
+local b4nSearchPad = Instance.new("UIPadding", b4nSearchBox)
+b4nSearchPad.PaddingLeft = UDim.new(0, 10)
 local sbLayout = Instance.new("UIListLayout", sidebar) sbLayout.Padding = UDim.new(0, 6) sbLayout.SortOrder = Enum.SortOrder.LayoutOrder
 local sbPad = Instance.new("UIPadding", sidebar) sbPad.PaddingTop, sbPad.PaddingBottom, sbPad.PaddingLeft, sbPad.PaddingRight = UDim.new(0,12), UDim.new(0,10), UDim.new(0,8), UDim.new(0,8)
 
 local pageHolder = Instance.new("Frame")
-pageHolder.Position, pageHolder.Size, pageHolder.BackgroundTransparency, pageHolder.Parent = UDim2.fromOffset(167, 10), UDim2.new(1, -179, 1, -20), 1, contentRoot
+pageHolder.Position, pageHolder.Size, pageHolder.BackgroundTransparency, pageHolder.Parent = UDim2.fromOffset(212, 12), UDim2.new(1, -225, 1, -24), 1, contentRoot
 
 local activePopup = nil
 local function closeActiveDropdown() if activePopup then activePopup:Destroy() activePopup = nil end end
 
+local B4N_CARDS = {}
+local B4N_CARD_TITLES = {
+    "Auto Farm", "Combate", "Chefes do Mundo", "Baús e Reparos",
+    "Missões Automáticas", "Tipos de Missões", "Teleportes", "Comerciantes",
+    "Recompensas", "Códigos e Presentes", "Invocação Rápida", "Proteção de Personagens",
+    "Atributos", "Passivas", "Equipe de Drop", "Auto Raid", "Regras da Raid",
+    "Prioridade de Bônus", "Auto Tower", "Configuração da Torre",
+    "Missões de Fases", "Opções das Fases", "Servidores", "Retorno Automático",
+    "Habilidades", "Escudos e Habilidades", "Configurações Gerais", "Prioridade de Tarefas",
+    "Modo AFK", "Estatísticas AFK", "Webhooks", "Relatórios e Alertas"
+}
 local function createCard(parent, pos, size, scrollable)
-	local c = Instance.new(scrollable and "ScrollingFrame" or "Frame")
-	c.Position, c.Size, c.BackgroundColor3, c.BackgroundTransparency, c.BorderSizePixel, c.Parent = pos, size, THEME.card, 0.09, 0, parent
-	if scrollable then c.ScrollBarThickness = 3 c.AutomaticCanvasSize = Enum.AutomaticSize.Y c.CanvasSize = UDim2.fromOffset(0,0) end
-	addCorner(c, 11) addStroke(c, THEME.border, 0.91)
-	return c
+    local c = Instance.new("ScrollingFrame")
+    c.Position, c.Size, c.BackgroundColor3, c.BackgroundTransparency, c.BorderSizePixel, c.Parent = pos, size, THEME.card, 0.06, 0, parent
+    c.ScrollBarThickness = 3
+    c.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    c.CanvasSize = UDim2.fromOffset(0, 0)
+    c.ScrollingDirection = Enum.ScrollingDirection.Y
+    addCorner(c, 12) addStroke(c, THEME.border, 0.94)
+    table.insert(B4N_CARDS, c)
+    return c
 end
 
 local function createToggleRow(parent, labelText, pos, size, initialVal, accentColor, onChange)
@@ -4618,16 +4649,21 @@ local function createDropdown(opts)
 	return { refresh = updateText }
 end
 
+local B4N_NAV_TITLES = {
+    Farm = "Farm de Mobs", Quests = "Missões", World = "Teleportes",
+    Rewards = "Recompensas", Summon = "Invocações", Units = "Personagens",
+    Raids = "Raids e Torres", Config = "Configurações"
+}
 local pages, tabButtons, tabStrokes = {}, {}, {}
 local function createTab(name, order)
 	local p = Instance.new("Frame") p.Size, p.BackgroundTransparency, p.Visible, p.Parent = UDim2.new(1,0,1,0), 1, (name == state.activeTab), pageHolder pages[name] = p
 	local active = (name == state.activeTab)
 	local b = Instance.new("TextButton")
 	b.Size, b.LayoutOrder, b.BackgroundColor3, b.BackgroundTransparency, b.Text, b.TextColor3, b.Font, b.TextSize, b.AutoButtonColor, b.Parent =
-		UDim2.new(1,0,0,35), order, active and THEME.accent or THEME.control, active and 0.12 or 0.60, name, active and THEME.text or THEME.muted, active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 12, false, sidebar
+		UDim2.new(1,0,0,40), order, active and THEME.accent or THEME.control, active and 0.20 or 0.72, name, active and THEME.text or THEME.muted, active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 12, false, sidebar
 	addCorner(b, 8)
 	b.TextXAlignment = Enum.TextXAlignment.Left
-	b.Text = "   " .. name
+	b.Text = "   " .. (B4N_NAV_TITLES[name] or name)
 	tabStrokes[name] = addStroke(b, active and THEME.accentSoft or THEME.border, active and 0.42 or 1)
 	tabButtons[name] = b
 	b.MouseButton1Click:Connect(function()
@@ -4646,6 +4682,13 @@ end
 
 createTab("Farm",1) createTab("Quests",2) createTab("World",3) createTab("Rewards",4)
 createTab("Summon",5) createTab("Units",6) createTab("Raids",7) createTab("Config",8)
+b4nSearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local typed = b4nSearchBox.Text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+    for key, button in pairs(tabButtons) do
+        local title = (B4N_NAV_TITLES[key] or key):lower()
+        button.Visible = typed == "" or title:find(typed, 1, true) ~= nil or key:lower():find(typed, 1, true) ~= nil
+    end
+end)
 
 local function makeSubTabBtn(parent, holder, btnMap, viewMap, key, label, idx, total, activeK, cb)
 	local v = Instance.new("Frame") v.Position, v.Size, v.BackgroundTransparency, v.Visible, v.Parent = UDim2.fromOffset(0,32), UDim2.new(1,0,1,-32), 1, (key==activeK), holder viewMap[key] = v
@@ -5760,6 +5803,54 @@ function state.mainStep()
 				else cancelActiveTween() statusBadge.Text = "  Waiting for character..." end
 			end
 end
+-- B4N HUB: accordion-like card headers, preserving all existing control callbacks.
+local function b4nInstallCardSections()
+    for idx, card in ipairs(B4N_CARDS) do
+        local content = {}
+        for _, child in ipairs(card:GetChildren()) do
+            if child:IsA("GuiObject") then
+                table.insert(content, child)
+                local pp = child.Position
+                child.Position = UDim2.new(pp.X.Scale, pp.X.Offset, pp.Y.Scale, pp.Y.Offset + 38)
+            end
+        end
+        local labelText = B4N_CARD_TITLES[idx] or ("Seção " .. idx)
+        local headerButton = Instance.new("TextButton")
+        headerButton.Name = "B4N_Section_" .. idx
+        headerButton.Size = UDim2.new(1, -8, 0, 33)
+        headerButton.Position = UDim2.fromOffset(4, 1)
+        headerButton.BackgroundColor3 = THEME.sidebar
+        headerButton.BackgroundTransparency = 0.02
+        headerButton.BorderSizePixel = 0
+        headerButton.Text = "  " .. labelText .. "    ˄"
+        headerButton.TextColor3 = THEME.text
+        headerButton.TextSize = 12
+        headerButton.Font = Enum.Font.GothamBold
+        headerButton.TextXAlignment = Enum.TextXAlignment.Left
+        headerButton.AutoButtonColor = false
+        headerButton.ZIndex = 5
+        headerButton.Parent = card
+        addCorner(headerButton, 9)
+        local accentStrip = Instance.new("Frame", headerButton)
+        accentStrip.Name = "B4N_Indicador"
+        accentStrip.Position = UDim2.fromOffset(7, 9)
+        accentStrip.Size = UDim2.fromOffset(3, 16)
+        accentStrip.BackgroundColor3 = THEME.accentSoft
+        accentStrip.BorderSizePixel = 0
+        addCorner(accentStrip, 3)
+        local expanded = true
+        headerButton.MouseButton1Click:Connect(function()
+            expanded = not expanded
+            for _, item in ipairs(content) do
+                if item.Parent == card then item.Visible = expanded end
+            end
+            headerButton.Text = "  " .. labelText .. (expanded and "    ˄" or "    ˅")
+            if not expanded then card.CanvasPosition = Vector2.zero end
+        end)
+    end
+end
+task.defer(b4nInstallCardSections)
+
 task.spawn(function()
 	while state.running do
 		local okM, errM = xpcall(state.mainStep, debug.traceback)
