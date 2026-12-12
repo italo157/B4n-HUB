@@ -952,7 +952,11 @@ do
 					local _, _, hrp = getCharacterParts()
 					gHrp = giftModel:FindFirstChild("HumanoidRootPart") or giftModel.PrimaryPart or giftModel:FindFirstChildWhichIsA("BasePart")
 					if not hrp or not gHrp then break end
-					if statusLabel then pcall(function() statusLabel.Text = "  Collecting Christmas Gift (" .. tostring(worldId) .. ")..." end) end
+					if state.giftEnsureDrop and not state.giftEnsureDrop() then
+                        state.giftLastResult = "Pausa: equipe de Drop nao confirmada durante quebra"
+                        break
+                    end
+                    if statusLabel then pcall(function() statusLabel.Text = "  Quebrando presente de Natal (" .. tostring(worldId) .. ") com equipe de Drop..." end) end
 					local dist = (hrp.Position - gHrp.Position).Magnitude
 					if dist > (state.engageRange or 18) then
 						moveToCFrame(hrp, CFrame.lookAt(gHrp.Position + Vector3.new(0, 0, state.offsetZ or 6), gHrp.Position), false)
@@ -1695,6 +1699,15 @@ local function dualSwitch(target)
     until os.clock() - start > 3
     return false, "Equip confirmation timed out"
 end
+-- The present DROPS rewards on destruction, not on a later claim prompt.
+-- Ensure that the combat loop never attacks it with the normal team.
+state.giftEnsureDrop = function()
+    local ids=dualSelectIds("drop")
+    if not ids or #ids==0 then return false end
+    if dualSame(dualCurrent(),ids) then return true end
+    local ok=dualSwitch(ids)
+    return ok and dualSame(dualCurrent(),ids)
+end
 local function dualHasEligibleChest()
     for _, inst in ipairs(CollectionService:GetTagged("Chest")) do
         if inst and inst.Parent then
@@ -1797,6 +1810,7 @@ end
 function state.giftShouldHoldRaid()
     if not state.running or not state.autoChristmasGifts or not state.autoRaid then return false end
     if state.giftBusy or state.giftEventPending then return true end
+    if type(state.giftCombatSnapshot)=="table" and #state.giftCombatSnapshot>0 then return true end
     local now=os.time()
     if (tonumber(state.giftBusyUntilUnix) or 0)>now then return true end
     local remaining=b4nGiftEta()
@@ -1904,7 +1918,17 @@ function state.giftDoCycle(statusLabel)
         state.giftBusy=false
         return true
     end
-    local claimed=state.claimChristmasGiftsInOverworld(statusLabel)
+    local broken=state.claimChristmasGiftsInOverworld(statusLabel)
+    local remaining=state.giftGetWorlds and state.giftGetWorlds() or {}
+    if type(remaining)=="table" and next(remaining)~=nil then
+        state.giftBusy=false
+        state.giftLastResult="Natal: "..tostring(broken)..
+            " caixas quebradas; ainda ha presentes. Time Drop mantido."
+        saveConfig()
+        -- Next pass attempts pending boxes with Drop still equipped.
+        return true
+    end
+    -- Only restore after every detected present has been destroyed or vanished.
     local restoreOk,restoreError=dualSwitch(original)
     if not restoreOk or not dualSame(dualCurrent(),original) then
         state.giftLastResult="ERRO: combate nao restaurado: "..tostring(restoreError)
@@ -1915,15 +1939,26 @@ function state.giftDoCycle(statusLabel)
     end
     state.giftCombatSnapshot={}
     state.giftBusy=false
-    state.giftLastResult="Natal: "..tostring(claimed).." presentes confirmados; combate restaurado"
-    if claimed>0 then
-        local left=state.giftGetWorlds and state.giftGetWorlds() or {}
-        if next(left)==nil then
-            state.giftHandledTickUnix=state.giftActiveTickUnix
-            state.giftEventPending=false
-            state.giftBusyUntilUnix=0
-        end
+    state.giftLastResult="Natal: "..tostring(broken)..
+        " caixas destruidas (drop instantaneo); combate restaurado"
+    state.giftHandledTickUnix=state.giftActiveTickUnix
+    state.giftEventPending=false
+    state.giftBusyUntilUnix=0
+    saveConfig()
+    return true
+end
+-- Recover combat after event expiry or an interrupted teleport, before resuming Raid.
+function state.giftRestoreCombat()
+    local target=state.giftCombatSnapshot
+    if type(target)~="table" or #target==0 then return true end
+    local ok,err=dualSwitch(target)
+    if not ok or not dualSame(dualCurrent(),target) then
+        state.giftLastResult="Aguardando restauracao do Combate: "..tostring(err)
+        return false
     end
+    state.giftCombatSnapshot={}
+    state.giftBusy=false
+    state.giftLastResult="Evento encerrado; time de Combate restaurado"
     saveConfig()
     return true
 end
@@ -4129,6 +4164,8 @@ local function stepAutoRaidAndStage(statusLabel)
 		return
 	end
 	if gm == "overworld" then
+        if not state.giftEventPending and state.giftRestoreCombat
+            and not state.giftRestoreCombat() then return end
         if state.giftDetectDue and state.giftDetectDue() then
             if state.giftDoCycle and state.giftDoCycle(statusLabel) then return end
             if state.giftEventPending then return end
@@ -4968,7 +5005,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3  |  NATAL + POTATO EXTREMO", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.1  |  DROP AO QUEBRAR PRESENTES", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
