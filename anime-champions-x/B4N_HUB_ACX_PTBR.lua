@@ -4617,7 +4617,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.1  |  TORRE ELEMENTAL DROP", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.2  |  ICONES CORRIGIDOS", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -4876,10 +4876,89 @@ local B4N_NAV_TITLES = {
     Rewards = "Recompensas", Summon = "Invocações", Units = "Equipes e Personagens",
     RaidPro = "Raids", Raids = "Raids Avançadas", Boost = "Otimização", Config = "Configurações"
 }
-local B4N_NAV_ICONS = {
-    Inicio = "⌂", Farm = "⚡", Quests = "✓", World = "◈",
-    Rewards = "✦", Summon = "✧", Units = "♧", RaidPro = "⚔", Raids = "◇", Boost = "⚡", Config = "⚙"
-}
+-- B4N HUB v1.2: icons drawn from Roblox UI primitives, independent of
+-- emoji fonts (Gotham and executor overlays may lack unicode glyph coverage).
+local function b4nDrawNavIcon(button, kind)
+    local root = Instance.new("Frame")
+    root.Name = "B4N_Icon_" .. kind
+    root.Position = UDim2.fromOffset(9, 7)
+    root.Size = UDim2.fromOffset(27, 27)
+    root.BackgroundColor3 = THEME.card
+    root.BackgroundTransparency = 0.08
+    root.BorderSizePixel = 0
+    root.Active = false
+    root.Parent = button
+    addCorner(root, 8)
+    addStroke(root, THEME.accentSoft, 0.62)
+    local color = THEME.accentSoft
+    local function shape(x, y, w, h, rot, round)
+        local f = Instance.new("Frame")
+        f.Position = UDim2.fromOffset(x, y)
+        f.Size = UDim2.fromOffset(w, h)
+        f.BackgroundColor3 = color
+        f.BorderSizePixel = 0
+        f.Rotation = rot or 0
+        f.Active = false
+        f.Parent = root
+        if round then addCorner(f, round) end
+        return f
+    end
+    local function circle(x,y,d,filled)
+        local f=shape(x,y,d,d,0,d)
+        if not filled then
+            f.BackgroundTransparency=1
+            addStroke(f,color,0)
+        end
+        return f
+    end
+    if kind == "Inicio" then
+        shape(4,11,11,3,-42,2)
+        shape(12,11,11,3,42,2)
+        shape(7,14,13,9,0,2)
+        shape(12,18,4,5,0,1).BackgroundColor3=THEME.card
+    elseif kind == "Farm" then
+        shape(12,4,3,11,30,2)
+        shape(9,13,10,3,0,2)
+        shape(12,13,3,10,28,2)
+    elseif kind == "Quests" then
+        shape(6,14,3,8,-42,2)
+        shape(12,8,3,15,45,2)
+    elseif kind == "World" then
+        shape(8,7,12,12,45,2)
+        shape(10,9,8,8,45,2).BackgroundColor3=THEME.card
+    elseif kind == "Rewards" then
+        shape(12,4,3,19,0,2)
+        shape(4,12,19,3,0,2)
+        shape(9,9,9,9,45,2)
+    elseif kind == "Summon" then
+        circle(5,5,17,false)
+        circle(11,11,5,true)
+    elseif kind == "Units" then
+        circle(6,6,7,true)
+        circle(16,7,6,true)
+        shape(3,16,12,7,0,4)
+        shape(14,17,10,6,0,4)
+    elseif kind == "RaidPro" or kind == "Raids" then
+        shape(5,12,20,3,43,2)
+        shape(5,12,20,3,-43,2)
+        shape(4,19,9,3,43,2)
+        shape(14,19,9,3,-43,2)
+    elseif kind == "Boost" then
+        shape(5,14,4,8,0,2)
+        shape(12,8,4,14,0,2)
+        shape(19,4,4,18,0,2)
+    elseif kind == "Config" then
+        circle(7,7,13,false)
+        circle(12,12,3,true)
+        shape(12,3,3,5,0,2)
+        shape(12,20,3,5,0,2)
+        shape(3,12,5,3,0,2)
+        shape(20,12,5,3,0,2)
+    else
+        circle(8,8,11,true)
+    end
+    return root
+end
 local pages, tabButtons, tabStrokes = {}, {}, {}
 local function createTab(name, order)
 	local p = Instance.new("Frame") p.Size, p.BackgroundTransparency, p.Visible, p.Parent = UDim2.new(1,0,1,0), 1, (name == state.activeTab), pageHolder pages[name] = p
@@ -4889,7 +4968,11 @@ local function createTab(name, order)
 		UDim2.new(1,0,0,42), order, active and THEME.accent or THEME.control, active and 0.08 or 0.74, name, active and THEME.text or THEME.muted, active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 12, false, sidebar
 	addCorner(b, 8)
 	b.TextXAlignment = Enum.TextXAlignment.Left
-	b.Text = "  " .. (B4N_NAV_ICONS[name] or "•") .. "   " .. (B4N_NAV_TITLES[name] or name)
+    -- Dedicated icon area, aligned on all display sizes; no emoji fallback needed.
+    b.Text = B4N_NAV_TITLES[name] or name
+    local textPad = Instance.new("UIPadding", b)
+    textPad.PaddingLeft = UDim.new(0, 43)
+    b4nDrawNavIcon(b, name)
 	tabStrokes[name] = addStroke(b, active and THEME.accentSoft or THEME.border, active and 0.42 or 1)
 	tabButtons[name] = b
 	b.MouseButton1Click:Connect(function()
@@ -6426,7 +6509,7 @@ local function b4nInstallCardSections()
         headerButton.BackgroundColor3 = THEME.sidebar
         headerButton.BackgroundTransparency = 0.02
         headerButton.BorderSizePixel = 0
-        headerButton.Text = "  " .. labelText .. "    ˄"
+        headerButton.Text = "  " .. labelText .. "    [-]"
         headerButton.TextColor3 = THEME.text
         headerButton.TextSize = 12
         headerButton.Font = Enum.Font.GothamBold
@@ -6448,7 +6531,7 @@ local function b4nInstallCardSections()
             for _, item in ipairs(content) do
                 if item.Parent == card then item.Visible = expanded end
             end
-            headerButton.Text = "  " .. labelText .. (expanded and "    ˄" or "    ˅")
+            headerButton.Text = "  " .. labelText .. (expanded and "    [-]" or "    [+]")
             if not expanded then card.CanvasPosition = Vector2.zero end
         end)
     end
