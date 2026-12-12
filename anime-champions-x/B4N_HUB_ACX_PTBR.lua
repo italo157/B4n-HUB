@@ -568,6 +568,24 @@ task.spawn(function()
     local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
     if not player.Character then player.CharacterAdded:Wait() end
     task.wait(1)
+    -- Queue requests cannot always be removed from the executor after creation.
+    -- Check persisted shutdown state in the new place BEFORE loading anything.
+    local function b4nResumeAllowed()
+        if type(readfile) ~= "function" then
+            warn("[B4N HUB] Sem readfile para confirmar estado de fechamento; nao recarregando.")
+            return false
+        end
+        local ok, raw = pcall(readfile, "ACXStudio/config.json")
+        if not ok or type(raw) ~= "string" then return false end
+        local good, data = pcall(function()
+            return game:GetService("HttpService"):JSONDecode(raw)
+        end)
+        return good and type(data) == "table" and data.autoExecuteOnTeleport == true
+    end
+    if not b4nResumeAllowed() then
+        warn("[B4N HUB] Recarga cancelada: hub foi fechado ou autoexecucao desligada.")
+        return
+    end
     local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/B4N_HUB_ACX_PTBR.lua"
     local ok, body = pcall(function() return game:HttpGet(url) end)
     if not ok or type(body) ~= "string" or #body < 1000 then
@@ -579,6 +597,8 @@ task.spawn(function()
         warn("[B4N HUB] Falha ao carregar script apos teleportar.")
         return
     end
+    -- Recheck after network delay, in case user closed the hub while downloading.
+    if not b4nResumeAllowed() then return end
     local ran, why = pcall(func)
     if not ran then warn("[B4N HUB] Falha ao executar script apos teleportar: ", tostring(why)) end
 end)
@@ -4413,7 +4433,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.7  |  FLOATING LOGO", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V0.8  |  FECHAR SEM REABRIR", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -5569,6 +5589,13 @@ glassBtn.MouseButton1Click:Connect(function()
 	uiTween(sidebar, 0.16, { BackgroundTransparency = highGlass and 0.42 or 0.28 })
 end)
 local function shutdownHub(shouldRetreat)
+    -- Explicit close is permanent across teleport until the user runs B4N again.
+    -- Persist selected task settings BEFORE clearing runtime-only flags.
+    state.autoExecuteOnTeleport = false
+    local saved, saveErr = saveConfig()
+    if not saved then warn("[B4N HUB] Nao salvou cancelamento de autoexecucao:", tostring(saveErr)) end
+    local env = (getgenv and getgenv()) or _G
+    env.__B4N_TP_KEY = nil
 	closeActiveDropdown() state.running=false state.autoFarm=false state.fullAutoQuest=false state.autoGetQuests=false
 	state.autoBoss=false state.autoSummon=false state.autoTraitReroll=false state.autoStatReroll=false state.autoEquipBestBase=false state.autoRaid=false state.autoStage=false state.autoTower=false
 	if state.applyAfkBlackScreen then state.applyAfkBlackScreen(false) end
