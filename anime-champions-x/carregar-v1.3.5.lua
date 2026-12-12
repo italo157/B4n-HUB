@@ -1,8 +1,7 @@
--- B4N HUB | v1.3.5 | Natal em varios mundos
-local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/6c9c2f4c2accce9182a6cc4ba72ff728e69430b0/anime-champions-x/B4N_HUB_ACX_PTBR.lua?build=135"
-local ok, src=pcall(function() return game:HttpGet(url) end)
-assert(ok and type(src)=="string" and #src>300000,"[B4N HUB] Falha ao baixar v1.3.5: "..tostring(src))
-assert(src:find("V1.3.5  |  NATAL ENTRE MUNDOS",1,true),"[B4N HUB] Recebido arquivo antigo do cache")
+-- B4N HUB | carregador anterior redirecionado para v1.3.6 sem remoção de folhas
+local url="https://raw.githubusercontent.com/italo157/B4n-HUB/688010157aecc24a68b4c29e3d89b7290d919684/anime-champions-x/B4N_HUB_ACX_PTBR.lua?fix=136"
+local ok,src=pcall(function() return game:HttpGet(url) end)
+assert(ok and type(src)=="string" and src:find("V1.3.6  |  FASTFLAGS PERMITIDAS",1,true),"[B4N HUB] Falha ao carregar correção")
 local run,err=loadstring(src)
-assert(type(run)=="function","[B4N HUB] Erro de compilacao: "..tostring(err))
+assert(type(run)=="function","[B4N HUB] Erro ao compilar: "..tostring(err))
 run()
