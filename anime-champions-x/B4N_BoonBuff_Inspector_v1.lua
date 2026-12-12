@@ -104,6 +104,26 @@ if clients then
     table.sort(mods)
     note("Client candidate modules",table.concat(mods," | "))
 end
+local clientServices=child(clients,"services")
+local uiService=child(clientServices,"ClientUIService")
+local fusion=load(child(child(RS,"Packages"),"Fusion"))
+local uiGlobals=load(child(uiService,"UIGlobals"))
+local clientData=load(child(clientServices,"ClientDataService"))
+note("Fusion / UIGlobals",(fusion and uiGlobals) and "modules readable" or "UI modules unavailable")
+if clientData then
+    note("ClientDataService buff-related keys",filteredKeys(clientData))
+end
+local function describeIntermission(dec)
+    if type(dec)~="table" then return "" end
+    local ids={}
+    for _,card in ipairs(dec.cards or dec.options or dec.choices or {}) do
+        local v=type(card)=="table" and (card.id or card.cardId or card.boonId) or card
+        table.insert(ids,tostring(v))
+    end
+    return string.format("stage=%s cards=%s chosen=%s voted=%s fields=%s",
+        tostring(dec.nextStage or dec.stage),table.concat(ids,","),tostring(dec.chosen),
+        type(dec.votes)=="table" and tostring(dec.votes[tostring(LocalPlayer.UserId)]) or "?",sortedKeys(dec))
+end
 local lastPhase=""
 local t0=os.clock()
 note("watch","watching Raid mode, local attributes, UI and replicated fields for up to 12 minutes")
@@ -123,6 +143,12 @@ task.spawn(function()
                 uiStr=string.format("stage=%s cards=%s chosen=%s votes=%s keys=%s",tostring(dec.nextStage or dec.stage),table.concat(ids,","),tostring(dec.chosen),filteredKeys(dec.votes),filteredKeys(dec))
             else
                 uiStr="RaidIntermission JSON available, parse failed"
+            end
+        end
+        if fusion and uiGlobals and uiGlobals.RaidIntermission and type(fusion.peek)=="function" then
+            local ok,dec=pcall(fusion.peek,uiGlobals.RaidIntermission)
+            if ok and type(dec)=="table" then
+                uiStr="UIGlobals: "..describeIntermission(dec)
             end
         end
         local state=gm.." | "..uiStr
