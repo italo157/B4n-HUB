@@ -17,7 +17,7 @@ if not ok or type(source)~="string" or #source<424000 then fail("download",sourc
 if not source:find("V1.3.7-BETA14  |  COLETA + ESPERA NATAL",1,true)
     or not source:find("OPPORTUNISTIC beta12 path",1,true)
     or not source:find("readyAt=now+3.6",1,true)
-    or not source:find("CAVERNA ABERTA_INDICIOS",1,true) then fail("integridade","faltam marcadores da beta14") end
+    or not source:find("ABERTA_INDICIOS",1,true) then fail("integridade","faltam marcadores da beta14") end
 local fn,err=loadstring(source)
 if type(fn)~="function" then fail("compilacao",err) end
 local success,result=pcall(fn)
