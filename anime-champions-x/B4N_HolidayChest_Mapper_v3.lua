@@ -18,7 +18,7 @@ if not old then
     local ok,core=pcall(function()return game:GetService("CoreGui")end)
     if ok and core then old=core:FindFirstChild(GUI_NAME) end
 end
-if old and old.Parent and env.__B4N_HOLIDAY_MAPPER_V2_RUNNING then
+if old and old.Parent and env.__B4N_HOLIDAY_MAPPER_V3_RUNNING then
     old.Enabled=true
     local p=old:FindFirstChild("Panel")
     if p then p.Visible=true p.Position=UDim2.fromScale(.5,.5) end
@@ -306,6 +306,55 @@ local function siteFor(pos)
     data.sites[id]={id=id,position=pack(pos),firstSeen=os.time(),lastSeen=os.time(),count=0}
     return id
 end
+
+-- A player's marked hiding place is a valid preliminary XYZ even if the
+-- hidden chest has not spawned or is named differently from a normal Chest.
+local function ensureAnchorSite(name,pos)
+    local id=nil
+    local closest,closestDist=nil,math.huge
+    for siteId,site in pairs(data.sites) do
+        local sitePos=unpackPos(site.position)
+        if sitePos and site.label==name then
+            local dist=distanceXZ(pos,sitePos)
+            if dist<closestDist then closest=siteId closestDist=dist end
+        end
+    end
+    if closest and closestDist<125 then id=closest end
+    if not id then
+        for siteId,site in pairs(data.sites) do
+            local other=unpackPos(site.position)
+            if other and not site.label and distanceXZ(other,pos)<18 then
+                id=siteId
+                break
+            end
+        end
+    end
+    if not id then
+        local index=1
+        while data.sites[tostring(index)] do index+=1 end
+        id=tostring(index)
+        data.sites[id]={id=id,position=pack(pos),
+            firstSeen=os.time(),lastSeen=os.time(),count=0,
+            referenceOnly=true}
+    end
+    local site=data.sites[id]
+    site.label=name
+    site.anchorPosition=pack(pos)
+    site.anchorMarkedAt=os.time()
+    if (site.count or 0)==0 then
+        site.referenceOnly=true
+        site.position=pack(pos)
+    end
+    return id
+end
+-- Restore marks made in previous v3/v2 sessions.
+for name,record in pairs(data.anchors) do
+    local p=record and unpackPos(record.position)
+    if p and (name=="Parede falsa" or name=="Caverna") then
+        ensureAnchorSite(name,p)
+    end
+end
+
 -- A given Christmas run has exactly ONE active secret-chest site.
 -- Other known coordinates remain in the history for future runs.
 newRun=function(reason)
@@ -400,7 +449,10 @@ local function capture(inst,source)
     if loc then site.label=loc end
     site.position=pack(c.pos)
     site.lastSeen=os.time()
-    if isNew then site.count=(site.count or 0)+1 end
+    if isNew then
+        site.count=(site.count or 0)+1
+        site.referenceOnly=false
+    end
     local prevObs=instanceObs[root]
     if prevObs and not isNew then
         prevObs.score=c.score
@@ -594,16 +646,10 @@ local function mark(name)
     local pos=getPlayerPos()
     if not pos then message.Text="Personagem ainda nao carregado." return end
     data.anchors[name]={position=pack(pos),markedAt=os.time(),jobId=runId}
-    local n=0
-    for _,site in pairs(data.sites) do
-        local sitePos=unpackPos(site.position)
-        if sitePos and distanceXZ(sitePos,pos)<90 then
-            site.label=name
-            n=n+1
-        end
-    end
-    note("ANCHOR "..name.." XYZ="..fmtPos(pos).." sites vinculados="..tostring(n))
-    message.Text="Referencia marcada: "..name.." "..fmtPos(pos)
+    local siteId=ensureAnchorSite(name,pos)
+    note("ANCHOR "..name.." XYZ="..fmtPos(pos).." | Local "..siteId..
+        " | local provisoriamente marcado; bau nao detectado")
+    message.Text="Esconderijo registrado: "..name.." "..fmtPos(pos)
     save(true)
 end
 caveBtn.MouseButton1Click:Connect(function()mark("Caverna")end)
@@ -614,8 +660,10 @@ saveBtn.MouseButton1Click:Connect(function()
     for id,site in pairs(data.sites) do
         local p=unpackPos(site.position)
         if p then
-            textReport=textReport..string.format("Local %s | %s | XYZ=%s | avistamentos=%d\n",
-                id,tostring(site.label or "nao identificado"),fmtPos(p),site.count or 0)
+            textReport=textReport..string.format("Local %s | %s | XYZ=%s | status=%s | bausDetectados=%d\n",
+                id,tostring(site.label or "nao identificado"),fmtPos(p),
+                (site.referenceOnly and (site.count or 0)==0) and "REFERENCIA MANUAL" or "OBJETO DETECTADO",
+                site.count or 0)
         end
     end
     if type(setclipboard)=="function" then
@@ -628,7 +676,7 @@ saveBtn.MouseButton1Click:Connect(function()
 end)
 local function stop()
     alive=false
-    env.__B4N_HOLIDAY_MAPPER_V2_RUNNING=false
+    env.__B4N_HOLIDAY_MAPPER_V3_RUNNING=false
     for _,connection in ipairs(conn) do pcall(function()connection:Disconnect()end)end
     save(true)
     if gui then gui:Destroy() end
@@ -637,12 +685,12 @@ xBtn.MouseButton1Click:Connect(stop)
 gui.Destroying:Connect(function()
     if alive then
         alive=false
-        env.__B4N_HOLIDAY_MAPPER_V2_RUNNING=false
+        env.__B4N_HOLIDAY_MAPPER_V3_RUNNING=false
         for _,connection in ipairs(conn) do pcall(function()connection:Disconnect()end)end
         save(true)
     end
 end)
-env.__B4N_HOLIDAY_MAPPER_V2_RUNNING=true
+env.__B4N_HOLIDAY_MAPPER_V3_RUNNING=true
 newRun("inicial")
 note("Mapeador iniciado; place="..tostring(game.PlaceId).."; gameMode="..tostring(workspace:GetAttribute("GamemodeId")))
 task.spawn(function()
@@ -671,8 +719,10 @@ task.spawn(function()
         local display={}
         for i=1,math.min(#siteList,3) do
             local site=siteList[i]
-            table.insert(display,string.format("Local %s [%s]  %s  (%d deteccoes)",
-                site.id,site.label,fmtPos(site.p),site.count))
+            local recorded=data.sites[site.id]
+            local status=(recorded.referenceOnly and site.count==0) and "LOCAL MARCADO" or "OBJETO DETECTADO"
+            table.insert(display,string.format("Local %s [%s] %s %s",
+                site.id,site.label,fmtPos(site.p),status))
         end
         if #display==0 then
             table.insert(display,"Ainda nao ha coordenadas confirmadas.")
