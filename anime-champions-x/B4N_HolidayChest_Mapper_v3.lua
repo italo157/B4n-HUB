@@ -364,10 +364,13 @@ local function capture(inst,source)
     local root=c.root
     -- The same preloaded chest may change tags, ChestId, or prompt.Enabled
     -- after its guards die. Score alone cannot detect that transition.
+    local visualPart=root:IsA("BasePart") and root or root:FindFirstChildWhichIsA("BasePart",true)
+    local visible=visualPart and visualPart.Transparency<.95 or false
     local sig=tostring(c.score).."|"..tostring(c.cid)..
         "|" .. tostring(c.prompt and c.prompt.Enabled)..
         "|" .. tostring(c.prompt and c.prompt.ActionText)..
-        "|" .. tostring(c.click~=nil)
+        "|" .. tostring(c.click~=nil)..
+        "|" .. tostring(visible)
     local old=seenInst[root]
     local death,deathDist=nearbyDeath(c.pos)
     local isNew=(old==nil)
@@ -530,10 +533,24 @@ local function trackChestProps(inst)
         table.insert(conn,inst:GetAttributeChangedSignal("ChestId"):Connect(function()
             if alive then pcall(capture,inst,"ChestId changed") end
         end))
+        local function watchPart(part,parent)
+            if trackedChestProps[part] then return end
+            trackedChestProps[part]=true
+            table.insert(conn,part:GetPropertyChangedSignal("Transparency"):Connect(function()
+                if alive then pcall(capture,parent,"visibility changed") end
+            end))
+        end
         if inst:IsA("BasePart") then
             table.insert(conn,inst:GetPropertyChangedSignal("Transparency"):Connect(function()
                 if alive then pcall(capture,inst,"visibility changed") end
             end))
+        elseif chestWord(inst.Name) or inst:GetAttribute("ChestId")~=nil
+                or CS:HasTag(inst,"Chest") then
+            -- Observe preloaded model pieces as they become visible after a kill.
+            for _,child in ipairs(inst:GetDescendants()) do
+                if child:IsA("BasePart") then watchPart(child,inst)
+                elseif child:IsA("ProximityPrompt") then trackChestProps(child) end
+            end
         end
     end
 end
@@ -549,7 +566,10 @@ local function watch(inst)
         pcall(capture,inst,"spawn")
         if inst:IsA("Model") or inst:IsA("BasePart") then
             task.delay(.4,function()
-                if alive and inst.Parent then pcall(capture,inst,"spawn delayed") end
+                if alive and inst.Parent then
+                    trackChestProps(inst)
+                    pcall(capture,inst,"spawn delayed")
+                end
             end)
         end
     elseif inst:IsA("Model") then
@@ -630,7 +650,9 @@ task.spawn(function()
             for _,d in ipairs(workspace:GetDescendants()) do
                 if not alive then break end
                 if d:IsA("Humanoid") then trackHumanoid(d)
-                elseif d:IsA("Model") then trackChestProps(d) end
+                elseif d:IsA("Model") and
+                    (chestWord(d.Name) or d:GetAttribute("ChestId")~=nil
+                        or CS:HasTag(d,"Chest")) then trackChestProps(d) end
             end
         end
         local siteList={}
