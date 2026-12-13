@@ -5434,6 +5434,7 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
                 -- No LeaveRun, SetVote lobby, warp or teleport.
                 return true
             end
+            local unknownProbe=false
             if onlyRegroup and liveWait==nil and not cdSecs
                 and phase~="waiting" and phase~="ready" then
                 -- Some seasonal results only show "Regroup" and no timer.
@@ -5452,12 +5453,14 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
                     return true
                 end
                 state.raidCooldownHoldLastProbeAt=now
+                unknownProbe=true
                 voteOverride="retry"
                 onlyRegroup=false
                 traceStay("TENTANDO_REPETIR_SEM_SINAL_DE_COOLDOWN",nil)
             end
             if state.raidCooldownHoldPhase=="waiting"
-                or state.raidCooldownHoldPhase=="unknown" then
+                or (state.raidCooldownHoldPhase=="unknown"
+                    and not unknownProbe and liveWait==0) then
                 traceStay("CHANCES_LIBERADAS_TENTAR_REPETIR",0)
                 state.raidCooldownHoldPhase="ready"
                 state.raidCooldownHoldUntil=nil
@@ -5517,10 +5520,17 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
 	if (workspace:GetAttribute("GamemodeId") or "")=="raid"
         and state.giftShouldLeaveRaid and state.giftShouldLeaveRaid()
         and not (state.raidStayInRaidOnCooldown~=false
-            and state.raidCooldownHoldPhase=="ready") then
+            and state.raidCooldownHoldPhase~=nil) then
         voteOverride="lobby"
     end
 	local opt = voteOverride or state.afterMatchVote or "retry"
+    -- While preserving the current result scene, never accept a lobby vote.
+    if (workspace:GetAttribute("GamemodeId") or "")=="raid"
+        and state.autoRaid and state.raidStayInRaidOnCooldown~=false
+        and (state.raidCooldownHoldPhase=="ready"
+            or state.raidCooldownHoldPhase=="unknown") then
+        opt="retry"
+    end
 	if opt == "lobby" and state.returnServerMode ~= "lobby" and state.autoReturnPostRun then
 		state.pendingPostRunReturn = true
 		saveConfig()
