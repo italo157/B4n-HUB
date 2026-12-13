@@ -7938,6 +7938,8 @@ function state.mainStep()
                                     state.spiritUserClaimChestWithDrop(huntW,state.spiritLastBossPosition,statusBadge)
                                 end
                                 state.spiritLastBossPosition=nil
+                                -- Do not farm with the Drop team if restoration failed.
+                                if state.spiritDropRestorePending then return end
 								state.updateSpiritUserRespawnFromMarkers()
 								if not state.spiritUserRespawnAt then state.spiritUserRespawnAt = os.time() + 120 end
 								state.huntingMiniBossWorld = nil
