@@ -629,7 +629,7 @@ end
 
 -- B4N HUB: reload THIS hub after teleport, never ACX Studio upstream.
 -- Queue prior to departure; persisted state is restored in the destination.
-local B4N_ONLINE_URL = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/B4N_HUB_ACX_PTBR.lua"
+local B4N_ONLINE_URL = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta10.lua"
 local B4N_QUEUE_BODY = [[
 task.spawn(function()
     if not game:IsLoaded() then game.Loaded:Wait() end
@@ -655,7 +655,7 @@ task.spawn(function()
         warn("[B4N HUB] Recarga cancelada: hub foi fechado ou autoexecucao desligada.")
         return
     end
-    local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/B4N_HUB_ACX_PTBR.lua"
+    local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta10.lua"
     -- Unique query prevents stale HTTP caches from reloading v0.9 after teleport.
     local fresh = url .. "?b4n=" .. tostring(os.time())
     local ok, body = pcall(function() return game:HttpGet(fresh) end)
