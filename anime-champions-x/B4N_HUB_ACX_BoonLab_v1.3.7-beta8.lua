@@ -2300,7 +2300,8 @@ local function b4nMappedChestCandidate(root,prompt,anchor,source)
     elseif not prompt or not prompt.Enabled then
         return nil
     end
-    if not id and not b4nIsChestName(root.Name)
+    if not id and not CollectionService:HasTag(root,"Chest")
+        and not b4nIsChestName(root.Name)
         and not (prompt and b4nIsChestName(tostring(prompt.ObjectText).." "..tostring(prompt.ActionText))) then
         return nil
     end
@@ -2312,11 +2313,9 @@ end
 local function b4nFindMappedSecretChest(anchor)
     -- Primary normal-game mechanism: Chest tag + ChestId.
     for _,chest in ipairs(CollectionService:GetTagged("Chest")) do
-        local result=b4nMappedChestCandidate(chest,nil,anchor,"Chest tag")
-        if result then
-            result.prompt=chest:FindFirstChildWhichIsA("ProximityPrompt",true)
-            return result
-        end
+        local prompt=chest:FindFirstChildWhichIsA("ProximityPrompt",true)
+        local result=b4nMappedChestCandidate(chest,prompt,anchor,"Chest tag")
+        if result then return result end
     end
     -- Fallback: some hidden chests receive ChestId/prompt before the tag.
     -- This scan runs only while inside a confirmed hiding room.
@@ -2356,7 +2355,7 @@ local function b4nCollectMappedChest(item,anchorName)
             if not hrp then return end
             dist=(hrp.Position-item.pos).Magnitude
         until dist<=17 or os.clock()>=untilAt
-        if dist>24 then
+        if dist>17 then
             b4nMappedChestLog("Not close enough yet; combat resumes")
             return
         end
