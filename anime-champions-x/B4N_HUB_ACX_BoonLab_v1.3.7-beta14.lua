@@ -4607,6 +4607,28 @@ local b4nCaveRouteLastHop=-100
 local b4nCaveRouteLastReason=""
 local b4nCaveRouteHops=0
 local b4nCaveRouteWindow=-100
+-- Diagnostics only: do not change the cave-opening or combat conditions.
+-- The event's door itself is not exposed here: absence of mobs/prompts
+-- is logged as UNKNOWN, never as definite proof of a closed cave.
+local b4nCaveLastSignal=""
+local b4nCaveLastSignalLog=-100
+local b4nCaveLastPassiveProbe=-100
+local b4nCaveLastFightSkip=-100
+local b4nCaveLastInsideLog=-100
+local b4nCaveLastCooldownLog=-100
+local function b4nCaveTrace(msg)
+    if state._b4nMappedChestLog then
+        state._b4nMappedChestLog("CAVERNA "..tostring(msg))
+    end
+end
+local function b4nCaveLogSignal(signal,reason)
+    local now=os.clock()
+    if signal~=b4nCaveLastSignal or now-b4nCaveLastSignalLog>=35 then
+        b4nCaveLastSignal=signal
+        b4nCaveLastSignalLog=now
+        b4nCaveTrace(signal.." | "..tostring(reason))
+    end
+end
 local function b4nCaveTargetAvailable(anchor)
     local hostiles=scanEcsUnits() -- only targetable and not sealed
     local chosen,pos,closest=nil,nil,math.huge
@@ -4643,22 +4665,58 @@ local function b4nCaveRouteStep(hrp,normalTarget,statusLabel,engageFn)
         or workspace:GetAttribute("GamemodeId")~="raid"
         or b4nRaidFinishedConfirmed() then return false end
     local cave=state._b4nMappedChestAnchors and state._b4nMappedChestAnchors["Caverna"]
-    if not cave or (hrp.Position-cave).Magnitude<=62 then return false end
-    -- Never skip an enemy currently close to the combat team.
+    if not cave then return false end
+    local now=os.clock()
+    local distance=(hrp.Position-cave).Magnitude
+    if distance<=62 then
+        if now-b4nCaveLastInsideLog>=35 then
+            b4nCaveLastInsideLog=now
+            b4nCaveTrace("REGIAO_INTERNA | personagem a "..string.format("%.1f",distance).." studs da ancora")
+        end
+        return false
+    end
+    -- Preserve combat priority. While fighting outside, check cave signals
+    -- just once per 6s for diagnostics, without moving or stealing focus.
     local ordinary=normalTarget and (normalTarget:FindFirstChild("HumanoidRootPart") or normalTarget.PrimaryPart)
     if ordinary and (ordinary.Position-hrp.Position).Magnitude<=85
-        and (ordinary.Position-cave).Magnitude>80 then return false end
+        and (ordinary.Position-cave).Magnitude>80 then
+        if now-b4nCaveLastPassiveProbe>=6 then
+            b4nCaveLastPassiveProbe=now
+            local mob=b4nCaveTargetAvailable(cave)
+            local chest=not mob and b4nCaveEnabledChest(cave) or nil
+            if mob or chest then
+                b4nCaveLogSignal("ABERTA_INDICIOS",mob and ("inimigo atacavel "..tostring(mob.Name)) or "bau habilitado")
+            else
+                b4nCaveLogSignal("FECHADA_OU_INDETERMINADA","sem inimigos atacaveis / bau habilitado")
+            end
+        end
+        if now-b4nCaveLastFightSkip>=35 then
+            b4nCaveLastFightSkip=now
+            b4nCaveTrace("ENTRADA_ADIADA | combate prioritario fora da caverna")
+        end
+        return false
+    end
     local caveMob,mobPosition=b4nCaveTargetAvailable(cave)
     local chestPosition
     if not caveMob then chestPosition=b4nCaveEnabledChest(cave) end
-    if not caveMob and not chestPosition then return false end -- CLOSED / UNKNOWN
-    local now=os.clock()
+    if caveMob or chestPosition then
+        b4nCaveLogSignal("ABERTA_INDICIOS",caveMob and ("inimigo atacavel "..tostring(caveMob.Name)) or "bau habilitado")
+    else
+        b4nCaveLogSignal("FECHADA_OU_INDETERMINADA","sem inimigos atacaveis / bau habilitado")
+        return false
+    end
     if now-b4nCaveRouteWindow>22 then
         b4nCaveRouteWindow=now
         b4nCaveRouteHops=0
     end
     -- Max 2 entry attempts per 22s, with a cooldown. Never loop teleports.
-    if b4nCaveRouteHops>=2 or now-b4nCaveRouteLastHop<4.5 then return false end
+    if b4nCaveRouteHops>=2 or now-b4nCaveRouteLastHop<4.5 then
+        if now-b4nCaveLastCooldownLog>=25 then
+            b4nCaveLastCooldownLog=now
+            b4nCaveTrace("ENTRADA_ADIADA | protecao anti-loop, tentativas="..tostring(b4nCaveRouteHops))
+        end
+        return false
+    end
     local destination=mobPosition or chestPosition
     local reason=caveMob and ("targetable mob "..tostring(caveMob.Name)) or "enabled chest"
     b4nCaveRouteLastReason=reason
@@ -4667,8 +4725,24 @@ local function b4nCaveRouteStep(hrp,normalTarget,statusLabel,engageFn)
     cancelActiveTween()
     local goal=CFrame.lookAt(destination+Vector3.new(0,2,5),destination)
     local ok,err=pcall(function() hrp.CFrame=goal end)
-    if state._b4nMappedChestLog then state._b4nMappedChestLog("CAVE ROUTE "..reason.." | attempt="..b4nCaveRouteHops..
-        " | entry="..tostring(ok).." | "..tostring(err or "")) end
+    b4nCaveTrace("TELEPORTE_SOLICITADO | motivo="..reason..
+        " | tentativa="..b4nCaveRouteHops.." | executado_sem_erro="..tostring(ok)..
+        " | "..tostring(err or ""))
+    if ok then
+        -- Delayed position verification, not a claim of server acceptance.
+        local expected=destination
+        task.delay(0.45,function()
+            if not state.running then return end
+            local _,_,currentHrp=getCharacterParts()
+            if not currentHrp then return end
+            local delta=(currentHrp.Position-expected).Magnitude
+            if delta<=22 then
+                b4nCaveTrace("ENTRADA_OBSERVADA | personagem a "..string.format("%.1f",delta).." studs do alvo")
+            else
+                b4nCaveTrace("ENTRADA_NAO_CONFIRMADA | distancia do alvo="..string.format("%.1f",delta).." studs")
+            end
+        end)
+    end
     if statusLabel then
         pcall(function()
             statusLabel.Text="  [Natal] Caverna ativa: entrando ("..reason..")"
