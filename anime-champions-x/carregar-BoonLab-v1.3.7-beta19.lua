@@ -1,7 +1,7 @@
 -- B4N HUB ACX v1.3.7-beta19 | Retry sem sair após vitória/derrota.
 -- Derrota: Repetir dentro da Raid. Sem tentativas: esperar recarga no local.
 -- Logs de cooldown: B4N_RaidCooldown_beta19.txt
-local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/587ea3acf4237e7f6b518a86027af93789346418/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta19.lua?b4n=137b19"
+local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/65b94fdf11b736b129af035ca4aea59a0d0df41b/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta19.lua?b4n=137b19"
 local function fail(step,why)
     local msg="[B4N beta19] "..tostring(step)..": "..tostring(why)
     warn(msg)
