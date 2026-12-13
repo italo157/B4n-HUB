@@ -97,11 +97,33 @@ local function button(txt,x,y,w,h)
 end
 label("B4N  /  MAPA DE BAUS SECRETOS  /  NATAL",12,11,480,28,16,Color3.fromRGB(244,233,255),true)
 local xBtn=button("X",510,8,30,27)
+local minimizeBtn=button("_",474,8,30,27)
 local detail=label("Aguardando baus na Raid...",14,48,516,152,12)
 local message=label("Mapa passivo: nao troca time nem interfere no combate.",14,200,516,36,11,Color3.fromRGB(157,190,237))
 local caveBtn=button("Marcar Caverna",12,254,155,36)
 local wallBtn=button("Marcar Parede falsa",176,254,174,36)
 local saveBtn=button("Salvar + Copiar",359,254,176,36)
+local restoreBtn=Instance.new("TextButton")
+restoreBtn.Name="ReabrirMapa"
+restoreBtn.Position=UDim2.new(1,-160,1,-68)
+restoreBtn.Size=UDim2.fromOffset(145,42)
+restoreBtn.Text="Mapa Baús / Abrir"
+restoreBtn.Font=Enum.Font.GothamBold
+restoreBtn.TextSize=12
+restoreBtn.BackgroundColor3=Color3.fromRGB(68,93,171)
+restoreBtn.TextColor3=Color3.new(1,1,1)
+restoreBtn.Visible=false
+restoreBtn.Parent=gui
+Instance.new("UICorner",restoreBtn).CornerRadius=UDim.new(0,10)
+minimizeBtn.MouseButton1Click:Connect(function()
+    panel.Visible=false
+    restoreBtn.Visible=true
+end)
+restoreBtn.MouseButton1Click:Connect(function()
+    panel.Visible=true
+    panel.Position=UDim2.fromScale(.5,.5)
+    restoreBtn.Visible=false
+end)
 
 local lines={}
 local seenInst=setmetatable({}, {__mode="k"})
@@ -160,6 +182,7 @@ local function chestWord(name)
     return n:find("chest",1,true) or n:find("treasure",1,true)
         or n:find("bau",1,true) or n:find("baú",1,true)
         or n:find("secretbox",1,true)
+        or n:find("loot",1,true) or n:find("crate",1,true)
 end
 local function attributes(inst)
     local list={}
@@ -224,7 +247,8 @@ local function candidate(inst)
         table.insert(signals,"prompt")
         local action=(tostring(pr.ActionText).." "..tostring(pr.ObjectText)):lower()
         if chestWord(action) or action:find("open",1,true)
-            or action:find("claim",1,true) or action:find("abrir",1,true) then
+            or action:find("claim",1,true) or action:find("abrir",1,true)
+            or action:find("collect",1,true) or action:find("coletar",1,true) then
             score=score+2
         end
     end
