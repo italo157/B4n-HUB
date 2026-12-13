@@ -396,7 +396,7 @@ local function capture(inst,source)
     seenInst[root].siteId=siteId
     local site=data.sites[siteId]
     local path=root:GetFullName()
-    local loc=classify(c.pos,path)
+    local loc=classify(c.pos,path) or site.label
     if loc then site.label=loc end
     site.position=pack(c.pos)
     site.lastSeen=os.time()
