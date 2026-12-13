@@ -5301,7 +5301,10 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
 	if not visible then
         local gm=(workspace:GetAttribute("GamemodeId") or "")
         -- A brief results-UI refresh must not erase the countdown.
-        if gm=="raid" and state.autoRaid and state.raidStayInRaidOnCooldown~=false
+        if gm=="raid" and state.autoRaid
+            and (state.raidStayInRaidOnCooldown~=false
+                or (state.raidRetryAfterDefeat~=false
+                    and state.raidDefeatDetected==true))
             and (state.raidCooldownHoldPhase=="waiting"
                 or state.raidCooldownHoldPhase=="unknown"
                 or state.raidCooldownHoldPhase=="ready") then
@@ -5473,7 +5476,8 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
         -- A defeated run stays in-place even if the optional general
         -- cooldown policy was disabled, while defeat Retry is enabled.
         local shouldStay=state.raidStayInRaidOnCooldown~=false
-            or (state.raidRetryAfterDefeat~=false and state.raidDefeatDetected==true)
+            or (state.raidRetryAfterDefeat~=false
+                and (state.raidDefeatDetected==true or onlyRegroup))
         local function traceStay(kind,seconds)
             local line=os.date("%H:%M:%S").." | "..tostring(kind)..
                 " | secs="..tostring(seconds).." | raid="..tostring(state.raidBaseId)
