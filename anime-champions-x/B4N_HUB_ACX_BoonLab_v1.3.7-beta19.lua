@@ -5426,6 +5426,9 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
                         or outcome:match("^game over[%s!%.]*$")
                         or outcome:match("^you lost[%s!%.]*$")
                         or outcome:match("^failed[%s!%.]*$")
+                        or outcome:match("^defeated[%s!%.]*$")
+                        or outcome:match("^perdeu[%s!%.]*$")
+                        or outcome:find("you have been defeated",1,true)
                         or outcome:find("raid failed",1,true) then
                         defeatResult=true
                     end
@@ -5626,7 +5629,7 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
         and not (state.raidStayInRaidOnCooldown~=false
             and state.raidCooldownHoldPhase~=nil)
         and not (state.raidRetryAfterDefeat~=false
-            and state.raidDefeatDetected==true) then
+            and (state.raidDefeatDetected==true or onlyRegroup)) then
         voteOverride="lobby"
     end
 	local opt = voteOverride or state.afterMatchVote or "retry"
@@ -5634,7 +5637,7 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
     -- Continue on the SAME Raid instance; use cooldown waiting when needed.
     if (workspace:GetAttribute("GamemodeId") or "")=="raid"
         and state.autoRaid and state.raidRetryAfterDefeat~=false
-        and state.raidDefeatDetected==true then
+        and (state.raidDefeatDetected==true or onlyRegroup) then
         opt="retry"
     end
     -- While preserving the current result scene, never accept a lobby vote.
