@@ -2269,7 +2269,7 @@ end
 -- beta16: Spirit User collection is triggered by the boss model's actual
 -- death/removal, not only by a rare combination of autoFarm loop variables.
 local spiritWatch={model=nil,hum=nil,pos=nil,world="city",armed=false,
-    lastTrigger=-100,lastScan=-100,connections={}}
+    lastTrigger=-100,lastScan=-100,lastFallback=-100,lastNoTarget=-100,connections={}}
 local spiritLogLines={}
 local function spiritLog(event,detail)
     local line=os.date("%H:%M:%S").." | "..tostring(event)..
@@ -2469,9 +2469,10 @@ function state.spiritWatchStep()
     spiritWatch.lastScan=now
     -- Observe the actual in-world boss, even if Auto Farm loses the cached
     -- lastMiniBossTarget or a camp marker stops saying CampStanding=true.
-    for _,model in ipairs({state.currentTarget,state.lastMiniBossTarget}) do
-        if model and model.Parent then spiritArm(model,"selected target") end
-    end
+    local target=state.currentTarget
+    if target and target.Parent then spiritArm(target,"currentTarget") end
+    local last=state.lastMiniBossTarget
+    if last and last~=target and last.Parent then spiritArm(last,"lastMiniBossTarget") end
     if not spiritWatch.armed then
         local hostiles=scanEcsUnits()
         for model in pairs(hostiles) do
@@ -2479,6 +2480,25 @@ function state.spiritWatchStep()
                 spiritArm(model,"ECS")
             end
         end
+    end
+    if not spiritWatch.armed and now-spiritWatch.lastFallback>=4 then
+        spiritWatch.lastFallback=now
+        -- The Boss model can be visible before its ECS entity appears.
+        -- Perform a low-frequency fallback only in the mapped Curse City area.
+        local maps=workspace:FindFirstChild("Maps")
+        local city=maps and maps:FindFirstChild("city")
+        if city then
+            for _,inst in ipairs(city:GetDescendants()) do
+                if inst:IsA("Model") and inst.Name:lower()=="spirit_user" then
+                    spiritArm(inst,"Map city")
+                    if spiritWatch.armed then break end
+                end
+            end
+        end
+    end
+    if not spiritWatch.armed and now-spiritWatch.lastNoTarget>=90 then
+        spiritWatch.lastNoTarget=now
+        spiritLog("MONITOR_ATIVO","aguardando Spirit User no raio de 275 studs")
     end
     if spiritWatch.armed then
         if spiritWatch.hum and spiritWatch.hum.Health<=0 then
