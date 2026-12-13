@@ -105,7 +105,7 @@ local saveBtn=button("Salvar + Copiar",359,254,176,36)
 
 local lines={}
 local seenInst=setmetatable({}, {__mode="k"})
-local seenKeys={}
+local instanceObs=setmetatable({}, {__mode="k"})
 local lastSave=0
 local captures=0
 local pending=0
@@ -159,14 +159,16 @@ local function chestWord(name)
     local n=tostring(name or ""):lower()
     return n:find("chest",1,true) or n:find("treasure",1,true)
         or n:find("bau",1,true) or n:find("baú",1,true)
-        or n:find("secret",1,true)
+        or n:find("secretbox",1,true)
 end
 local function attributes(inst)
     local list={}
+    local count=0
     if not inst then return list end
     local attrs=inst:GetAttributes()
     for k,v in pairs(attrs) do
-        if #list<16 then
+        if count<16 then
+            count=count+1
             local t=typeof(v)
             if t=="string" or t=="number" or t=="boolean" then list[k]=v
             else list[k]=tostring(v):sub(1,90) end
@@ -177,18 +179,19 @@ end
 local function canonical(inst)
     if not inst or not inst.Parent then return nil end
     local p=inst
-    local chosen=nil
+    local named=nil
+    -- Prefer the nearest actionable chest, not the enclosing Cave or Map model.
     for i=1,5 do
         if not p or p==workspace then break end
-        if (p:IsA("Model") or p:IsA("BasePart"))
-            and (p:GetAttribute("ChestId")~=nil
-                or CS:HasTag(p,"Chest")
-                or chestWord(p.Name)) then
-            chosen=p
+        if p:IsA("Model") or p:IsA("BasePart") then
+            if p:GetAttribute("ChestId")~=nil or CS:HasTag(p,"Chest") then
+                return p
+            end
+            if not named and chestWord(p.Name) then named=p end
         end
         p=p.Parent
     end
-    if chosen then return chosen end
+    if named then return named end
     if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
         local parent=inst.Parent
         if parent and parent:IsA("Attachment") then parent=parent.Parent end
@@ -276,12 +279,30 @@ local function capture(inst,source)
     local yes,c=candidate(inst)
     if not yes then return end
     local root=c.root
-    if seenInst[root] then return end
-    local key=tostring(root:GetFullName()).."|"..fmtPos(c.pos)
-    -- Same object observed through multiple descendants is one discovery.
-    seenInst[root]=true
-    if seenKeys[key] then return end
-    seenKeys[key]=true
+    local previous=seenInst[root] or 0
+    if previous>=c.score then return end
+    seenInst[root]=c.score
+    if previous>0 then
+        -- Server may attach ChestId/Chest tags after the model first appears.
+        -- Upgrade the existing sighting instead of counting a new spawn.
+        local old=instanceObs[root]
+        if old then
+            old.score=c.score
+            old.tags=c.tags
+            old.chestId=c.cid~=nil and tostring(c.cid) or nil
+            old.signals=c.signals
+            old.attributes=attributes(root)
+            old.prompt=c.prompt and {
+                name=c.prompt.Name,enabled=c.prompt.Enabled,
+                action=c.prompt.ActionText,object=c.prompt.ObjectText
+            } or nil
+            old.click=c.click~=nil
+            note("UPGRADED "..root:GetFullName():sub(1,150)..
+                " score="..tostring(c.score).." cid="..tostring(c.cid))
+            save(true)
+            return
+        end
+    end
     local siteId=siteFor(c.pos)
     local site=data.sites[siteId]
     local path=root:GetFullName()
@@ -303,6 +324,7 @@ local function capture(inst,source)
         playerPosition=getPlayerPos() and pack(getPlayerPos()) or nil
     }
     table.insert(data.observations,observed)
+    instanceObs[root]=observed
     if #data.observations>240 then table.remove(data.observations,1)end
     captures=captures+1
     note(string.format("SITE %s [%s] XYZ=%s score=%d cid=%s via=%s path=%s",
@@ -382,10 +404,12 @@ task.spawn(function()
         if tostring(workspace:GetAttribute("GamemodeId") or "")=="raid" then
             for _,d in ipairs(workspace:GetDescendants()) do
                 if not alive then break end
-                if d:IsA("Model") or d:IsA("BasePart")
-                    or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
-                    pcall(capture,d,"periodic")
+                local possible=d:IsA("ProximityPrompt") or d:IsA("ClickDetector")
+                if not possible and (d:IsA("Model") or d:IsA("BasePart")) then
+                    possible=chestWord(d.Name)~=nil or d:GetAttribute("ChestId")~=nil
+                        or CS:HasTag(d,"Chest")
                 end
+                if possible then pcall(capture,d,"periodic") end
             end
         end
         local siteList={}
