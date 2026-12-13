@@ -5392,6 +5392,9 @@ local function stepAutoRaidAndStage(statusLabel)
 		if not state.pendingPostRunReturn then state.pendingPostRunReturn = true saveConfig() end
 	end
 	if gm == "raid" and state.autoRaid then
+        -- Lobby queue reached a Raid: clear startup watchdog.
+        state.raidQueuePendingAt=nil
+        state.raidQueuePendingBase=nil
         if state.giftDetectDue then state.giftDetectDue() end
         if state.holidayChestBusy then return end
         if state.dualTeamRaid then
@@ -5527,6 +5530,30 @@ local function stepAutoRaidAndStage(statusLabel)
 		if state.pendingPostRunReturn and state.autoReturnPostRun and state.returnServerMode ~= "lobby" then
 			if returnToCustomServer(statusLabel) then return end
 		end
+		-- A queued Raid should load within a bounded interval. When an old
+		-- event has ended, abandon that lobby and try a different current offer.
+		if not state.autoRaid then
+			state.raidQueuePendingAt=nil
+			state.raidQueuePendingBase=nil
+		elseif state.raidQueuePendingAt then
+			local elapsed=os.clock()-state.raidQueuePendingAt
+			if elapsed<27 then return end
+			local failed=state.raidQueuePendingBase
+			state.raidQueuePendingAt=nil
+			state.raidQueuePendingBase=nil
+			if state.raidAutoRotate~=false and failed then
+				state.raidRotationFailed[failed]=os.clock()+105
+				state.raidRotationStatus="Lobby sem inicio em 27s: "..tostring(failed).." | procurando outra Raid"
+				warn("[B4N Raid] "..state.raidRotationStatus)
+			end
+			local lobbyNet=ReplicatedStorage:FindFirstChild("Network")
+			if ClientLobbyService and ClientLobbyService.SetReady then pcall(ClientLobbyService.SetReady,false) end
+			if lobbyNet and lobbyNet:FindFirstChild("Lobby_Leave") then
+				pcall(function()lobbyNet.Lobby_Leave:FireServer()end)
+			end
+			if statusLabel then pcall(function()statusLabel.Text="  [Raid] Lobby expirou; buscando Raid disponivel"end)end
+			return
+		end
 		if (os.clock() - state.lastRaidAction) < 3.5 then return end
 		state.lastRaidAction = os.clock()
 		local net = ReplicatedStorage:FindFirstChild("Network")
@@ -5540,13 +5567,16 @@ local function stepAutoRaidAndStage(statusLabel)
 		end
 		local topTask = state.getActivePriorityTask()
 		if topTask == "autoRaid" and state.autoRaid and (state.raidAutoStart ~= false) and net then
+            if os.clock()<(state.raidRecoveryRetryAt or 0) then return end
 			if state.dualTeamRaid then
 				local combatIds = dualSelectIds("combat")
 				local okTeam, why = dualSwitch(combatIds)
 				if not okTeam then
-					state.dualTeamStatus = "Combat team not ready: " .. tostring(why)
-					state.raidLastStopReason = "Time de combate nao confirmado: " .. tostring(why)
-					state.autoRaid = false
+					state.dualTeamStatus = "Restaurando time de Combate: "..tostring(why)
+                    state.raidRecoveryRetryAt=os.clock()+10
+                    state.raidLastStopReason=state.dualTeamStatus
+                    warn("[B4N Raid] "..state.dualTeamStatus.."; Auto Raid mantido ON")
+                    if statusLabel then pcall(function()statusLabel.Text="  [Raid] Tentando recuperar equipe de combate"end)end
 					return
 				end
 			end
@@ -5557,10 +5587,10 @@ local function stepAutoRaidAndStage(statusLabel)
 				end
 			else
 				local candidates, isPriorityOffered = state.getOfferedRaidCandidates()
-				if #candidates == 0 and isPriorityOffered then
+				if #candidates == 0 then
 					state.raidNoOfferedMatch = true
 					if statusLabel and not state.autoFarm and not state.fullAutoQuest and not state.autoBoss then
-						pcall(function() statusLabel.Text = "  [Raid] No enabled map offered today" end)
+						pcall(function() statusLabel.Text = "  [Raid] Sem Raid confirmada; tentando novamente" end)
 					end
 					return
 				end
@@ -5570,31 +5600,54 @@ local function stepAutoRaidAndStage(statusLabel)
                 state.giftRaidMeasured=false
                 saveConfig()
 				recordPreRunServer()
-				if #candidates == 0 then table.insert(candidates, "marines") end
-				local chosenBase, hitWait = candidates[1], false
-				for _, bId in ipairs(candidates) do
-					chosenBase = bId
-					if ClientLobbyService and ClientLobbyService.SetChosenChallenge then
-						pcall(ClientLobbyService.SetChosenChallenge, bId, state.raidTier)
-					elseif net:FindFirstChild("Lobby_SetChosenChallenge") then
-						pcall(function() net.Lobby_SetChosenChallenge:FireServer(bId, state.raidTier) end)
-					end
-					task.wait(0.25)
-					if state.restoreIdentity then state.restoreIdentity() end
-					local curLob = (Fu and Fu.peek and ClientLobbyService and ClientLobbyService.CurrentLobby) and Fu.peek(ClientLobbyService.CurrentLobby)
-					local blk = curLob and curLob.memberBlockReasons
-					if state.checkRaidWaitFromReasons and state.checkRaidWaitFromReasons(blk, curLob) then
-						hitWait = true
-						break
-					end
-					local hasBlk = false
-					if type(blk) == "table" then
-						for _, br in pairs(blk) do
-							if (type(br) == "string" and br ~= "") or type(br) == "table" then hasBlk = true break end
-						end
-					end
-					if not hasBlk then break end
-				end
+				local chosenBase,hitWait=nil,false
+                for _,bId in ipairs(candidates) do
+                    local submitted=false
+                    if ClientLobbyService and ClientLobbyService.SetChosenChallenge then
+                        submitted=pcall(ClientLobbyService.SetChosenChallenge,bId,state.raidTier)
+                    elseif net:FindFirstChild("Lobby_SetChosenChallenge") then
+                        submitted=pcall(function()net.Lobby_SetChosenChallenge:FireServer(bId,state.raidTier)end)
+                    end
+                    if not submitted then
+                        state.raidRotationFailed[bId]=os.clock()+75
+                        state.raidRotationStatus="Falha ao selecionar "..bId
+                    else
+                        task.wait(0.35)
+                        if state.restoreIdentity then state.restoreIdentity() end
+                        local okL,curLob=pcall(function()
+                            return (Fu and Fu.peek and ClientLobbyService and ClientLobbyService.CurrentLobby)
+                                and Fu.peek(ClientLobbyService.CurrentLobby) or nil
+                        end)
+                        if not okL then curLob=nil end
+                        local blk=curLob and curLob.memberBlockReasons
+                        if state.checkRaidWaitFromReasons and state.checkRaidWaitFromReasons(blk,curLob) then
+                            hitWait=true
+                            break
+                        end
+                        local blocked=false
+                        if type(blk)=="table" then
+                            for _,reason in pairs(blk) do
+                                if (type(reason)=="string" and reason~="") or type(reason)=="table" then
+                                    blocked=true
+                                    break
+                                end
+                            end
+                        end
+                        if blocked then
+                            state.raidRotationFailed[bId]=os.clock()+90
+                            state.raidRotationStatus="Raid "..bId.." bloqueada pelo lobby; proxima"
+                            warn("[B4N Raid] "..state.raidRotationStatus)
+                        else
+                            chosenBase=bId
+                            break
+                        end
+                    end
+                end
+                if not chosenBase and not hitWait then
+                    state.raidNoOfferedMatch=true
+                    if statusLabel then pcall(function()statusLabel.Text="  [Raid] Nenhum lobby aceitou; nova tentativa"end)end
+                    return
+                end
 				if hitWait then
 					if ClientLobbyService and ClientLobbyService.SetReady then pcall(ClientLobbyService.SetReady, false) end
 					if net:FindFirstChild("Lobby_Leave") then pcall(function() net.Lobby_Leave:FireServer() end) end
@@ -5605,9 +5658,29 @@ local function stepAutoRaidAndStage(statusLabel)
 					end
 					return
 				end
-				if ClientLobbyService and ClientLobbyService.SetReady then pcall(ClientLobbyService.SetReady, true)
-				elseif net:FindFirstChild("Lobby_SetReady") then pcall(function() net.Lobby_SetReady:FireServer(true) end) end
-				if statusLabel then pcall(function() statusLabel.Text = string.format("  [Raid] Queuing %s (T%d)", tostring(chosenBase), state.raidTier) end) end
+				local readySent=false
+                if ClientLobbyService and ClientLobbyService.SetReady then
+                    readySent=pcall(ClientLobbyService.SetReady,true)
+                elseif net:FindFirstChild("Lobby_SetReady") then
+                    readySent=pcall(function()net.Lobby_SetReady:FireServer(true)end)
+                end
+                if not readySent then
+                    state.raidRotationFailed[chosenBase]=os.clock()+70
+                    state.raidRotationStatus="Lobby nao confirmou Ready em "..chosenBase
+                    warn("[B4N Raid] "..state.raidRotationStatus)
+                    return
+                end
+                state.raidQueuePendingAt=os.clock()
+                state.raidQueuePendingBase=chosenBase
+                if state.raidAutoRotate~=false and state.raidBaseId~="offered"
+                    and chosenBase~=state.raidBaseId then
+                    local prior=state.raidBaseId
+                    state.raidBaseId=chosenBase
+                    state.raidRotationStatus="Trocou Raid "..tostring(prior).." -> "..chosenBase
+                    warn("[B4N Raid] "..state.raidRotationStatus)
+                    saveConfig()
+                end
+				if statusLabel then pcall(function() statusLabel.Text = string.format("  [Raid] Entrando %s (T%d)", tostring(chosenBase), state.raidTier) end) end
 			end
 		elseif topTask == "autoStage" and (state.autoStage or (state.fullAutoQuest and state.includeStageQuests)) and (state.stageAutoStart or state.autoStage) and net then
 			local mId = state.autoStage and state.stageMissionId or nil
