@@ -1223,7 +1223,11 @@ local function openEligibleChests(worldFilter, allowKeyChests, statusLabel)
 	if not openRemote then return 0 end
 	local opened = 0
 	for _, inst in ipairs(CollectionService:GetTagged("Chest")) do
-		if (not worldFilter or worldFilter == "All" or isModelInWorld(inst, worldFilter)) then
+        -- Reserve Spirit User's nearby chest for a confirmed Drop formation.
+        local spiritReserved=state.spiritUserDropTeam and state.autoFarm
+            and (workspace:GetAttribute("GamemodeId") or "overworld")=="overworld"
+            and state._b4nSpiritProtectedChest and state._b4nSpiritProtectedChest(inst)
+		if not spiritReserved and (not worldFilter or worldFilter == "All" or isModelInWorld(inst, worldFilter)) then
 			local ok, cid, isKey = isChestEligible(inst, allowKeyChests)
 			if ok then
 		local _, _, hrp = getCharacterParts()
@@ -2249,6 +2253,19 @@ end
 -- beta15: Spirit User boss uses the combat team, but its nearby chest
 -- is opened only after confirming the configured Drop team.
 do
+function state._b4nSpiritProtectedChest(chest)
+    if not chest or not chest.Parent then return false end
+    local position=findInstancePosition(chest)
+    if not position then return false end
+    for _,marker in ipairs(CollectionService:GetTagged("OverworldCampMarker")) do
+        if marker and marker.Parent and marker:GetAttribute("CampId")=="spirit_user" then
+            local markerPos=findInstancePosition(marker)
+            if markerPos and (position-markerPos).Magnitude<=110 then return true end
+        end
+    end
+    return state.spiritLastBossPosition~=nil
+        and (position-state.spiritLastBossPosition).Magnitude<=95
+end
 function state.spiritUserClaimChestWithDrop(world,bossPosition,statusLabel)
     if state.spiritDropBusy then return false end
     if state.spiritUserDropTeam==false then
