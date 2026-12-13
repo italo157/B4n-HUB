@@ -310,6 +310,11 @@ end
 -- Other known coordinates remain in the history for future runs.
 newRun=function(reason)
     runIndex+=1
+    -- Reset live discovery per raid without losing the two saved sites.
+    seenInst=setmetatable({}, {__mode="k"})
+    instanceObs=setmetatable({}, {__mode="k"})
+    recentDeaths={}
+    deathCount=0
     currentRun={id=runId..":"..tostring(runIndex),startedAt=os.time(),
         selectedSite=nil,activeVariant=nil,confirmed=false,
         caveStatus="unknown",wallStatus="unknown",reason=reason}
