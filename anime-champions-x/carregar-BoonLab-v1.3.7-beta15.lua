@@ -1,6 +1,6 @@
 -- B4N HUB ACX v1.3.7-beta15 | Auto Raid persistente + rotação diária + Spirit Drop.
 -- Confere código antes de executar. Re-injeção após teleporte usa esta versão.
-local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/dc61b20de2da6cbed65062cfdf8ae855ea115887/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta15.lua?b4n=137b15"
+local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/1500447f66293b4157183a12d55740574dfb68a4/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta15.lua?b4n=137b15"
 local function fail(step,reason)
     local msg="[B4N beta15] "..tostring(step)..": "..tostring(reason)
     warn(msg)
