@@ -5303,13 +5303,47 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
                 confirmedRunning=okV and val==true
             end
             if not confirmedRunning then
-                local elapsed=os.clock()-(state.raidCooldownHoldLastVisibleAt or os.clock())
-                if os.clock()-(state.raidCooldownHoldInvisibleLastLogAt or 0)>30 then
-                    state.raidCooldownHoldInvisibleLastLogAt=os.clock()
-                    warn("[B4N Raid Cooldown] Results UI invisivel; mantendo Raid, sem votar lobby. "..tostring(math.floor(elapsed)).."s")
+                local now=os.clock()
+                local elapsed=now-(state.raidCooldownHoldLastVisibleAt or now)
+                -- If the result GUI vanishes without MatchOngoing=true,
+                -- keep monitoring live allowance and probe Retry in-place
+                -- after refill. Never strand the farm in an invisible wait.
+                local allowance=state.getLiveRaidCooldownSecs
+                    and state.getLiveRaidCooldownSecs(state.raidTier) or nil
+                if type(allowance)=="number" and allowance>0 then
+                    state.raidCooldownHoldUntil=now+math.ceil(allowance)
+                    state.raidCooldownHoldPhase="waiting"
+                end
+                local deadline=state.raidCooldownHoldUntil
+                local stillWaiting=type(deadline)=="number" and deadline>now
+                if not stillWaiting and state.raidCooldownHoldPhase=="waiting" then
+                    state.raidCooldownHoldPhase="ready"
+                    state.raidCooldownHoldUntil=nil
+                    state.raidCooldownEnd=0
+                    state.raidCooldownUnixEnd=0
+                    state.matchVoteCastAt=0
+                    warn("[B4N Raid Cooldown] Contador venceu sem GUI; tentando repetir no local")
+                end
+                if not stillWaiting
+                    and (state.raidCooldownHoldPhase=="ready"
+                        or state.raidCooldownHoldPhase=="unknown")
+                    and now-(state.matchVoteCastAt or 0)>=30 then
+                    state.matchVoteCastAt=now
+                    local net=ReplicatedStorage:FindFirstChild("Network")
+                    local vote=net and net:FindFirstChild("MatchResults_SetVote")
+                    if vote then
+                        local ok=pcall(function()vote:FireServer("retry",true)end)
+                        warn("[B4N Raid Cooldown] Resultado oculto: Retry enviado="..tostring(ok))
+                    else
+                        warn("[B4N Raid Cooldown] Resultado oculto: remote Retry indisponivel")
+                    end
+                end
+                if now-(state.raidCooldownHoldInvisibleLastLogAt or 0)>30 then
+                    state.raidCooldownHoldInvisibleLastLogAt=now
+                    warn("[B4N Raid Cooldown] Resultado invisivel; aguardando no mapa "..tostring(math.floor(elapsed)).."s")
                 end
                 if statusLabel then pcall(function()
-                    statusLabel.Text="  [Raid] Resultado oculto: permanecendo na Raid"
+                    statusLabel.Text="  [Raid] Resultado oculto: aguardando/tentando Retry"
                 end)end
                 return true
             end
