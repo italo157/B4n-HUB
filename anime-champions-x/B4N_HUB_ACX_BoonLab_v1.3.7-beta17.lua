@@ -5467,7 +5467,9 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
         end
 	end
 	if (workspace:GetAttribute("GamemodeId") or "")=="raid"
-        and state.giftShouldLeaveRaid and state.giftShouldLeaveRaid() then
+        and state.giftShouldLeaveRaid and state.giftShouldLeaveRaid()
+        and not (state.raidStayInRaidOnCooldown~=false
+            and state.raidCooldownHoldPhase=="ready") then
         voteOverride="lobby"
     end
 	local opt = voteOverride or state.afterMatchVote or "retry"
