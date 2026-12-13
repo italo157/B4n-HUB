@@ -1,0 +1,417 @@
+-- B4N HUB | Holiday Raid Chest Mapper v2.0
+-- Passively learns actual XYZ positions from live Christmas Raid instances.
+-- Works alongside B4N HUB. Does not teleport, fire remotes, or equip teams.
+-- This is a measurement tool: it records candidates, not guaranteed rewards.
+
+local Players=game:GetService("Players")
+local CS=game:GetService("CollectionService")
+local HttpService=game:GetService("HttpService")
+local player=Players.LocalPlayer
+local playerGui=player:WaitForChild("PlayerGui")
+local env=(type(getgenv)=="function" and getgenv()) or _G
+local GUI_NAME="B4N_HolidayChest_Mapper_v2"
+local SAVE_FILE="B4N_HolidayChest_Map_v2.json"
+local LOG_FILE="B4N_HolidayChest_Map_v2.txt"
+
+local old=playerGui:FindFirstChild(GUI_NAME)
+if not old then
+    local ok,core=pcall(function()return game:GetService("CoreGui")end)
+    if ok and core then old=core:FindFirstChild(GUI_NAME) end
+end
+if old and old.Parent and env.__B4N_HOLIDAY_MAPPER_V2_RUNNING then
+    old.Enabled=true
+    local p=old:FindFirstChild("Panel")
+    if p then p.Visible=true p.Position=UDim2.fromScale(.5,.5) end
+    print("[B4N MAP] Existing mapper restored.")
+    return
+end
+if old then pcall(function()old:Destroy()end)end
+
+local alive=true
+local runId=tostring(game.JobId)
+local data={
+    version=2, placeId=game.PlaceId, jobId=runId,
+    createdAt=os.time(), updatedAt=os.time(),
+    anchors={}, sites={}, observations={}
+}
+if type(isfile)=="function" and type(readfile)=="function" then
+    local ok,exists=pcall(isfile,SAVE_FILE)
+    if ok and exists then
+        local okFile,raw=pcall(readfile,SAVE_FILE)
+        if okFile and type(raw)=="string" then
+            local okJson,parsed=pcall(function()return HttpService:JSONDecode(raw)end)
+            if okJson and type(parsed)=="table" and parsed.version==2
+                and tonumber(parsed.placeId)==game.PlaceId then
+                data=parsed
+                data.sites=data.sites or {}
+                data.anchors=data.anchors or {}
+                data.observations=data.observations or {}
+                data.jobId=runId
+            end
+        end
+    end
+end
+
+local gui=Instance.new("ScreenGui")
+gui.Name=GUI_NAME
+gui.ResetOnSpawn=false
+gui.IgnoreGuiInset=true
+gui.DisplayOrder=100002
+gui.Parent=playerGui
+local panel=Instance.new("Frame")
+panel.Name="Panel"
+panel.AnchorPoint=Vector2.new(.5,.5)
+panel.Position=UDim2.fromScale(.5,.5)
+panel.Size=UDim2.fromOffset(550,316)
+panel.BackgroundColor3=Color3.fromRGB(24,26,37)
+panel.Parent=gui
+Instance.new("UICorner",panel).CornerRadius=UDim.new(0,13)
+
+local function label(txt,x,y,w,h,size,color,bold)
+    local l=Instance.new("TextLabel")
+    l.BackgroundTransparency=1
+    l.Position=UDim2.fromOffset(x,y)
+    l.Size=UDim2.fromOffset(w,h)
+    l.Font=bold and Enum.Font.GothamBold or Enum.Font.Code
+    l.TextSize=size or 13
+    l.TextColor3=color or Color3.fromRGB(213,223,239)
+    l.Text=txt
+    l.TextWrapped=true
+    l.TextXAlignment=Enum.TextXAlignment.Left
+    l.TextYAlignment=Enum.TextYAlignment.Top
+    l.Parent=panel
+    return l
+end
+local function button(txt,x,y,w,h)
+    local b=Instance.new("TextButton")
+    b.Position=UDim2.fromOffset(x,y)
+    b.Size=UDim2.fromOffset(w,h)
+    b.BackgroundColor3=Color3.fromRGB(61,86,143)
+    b.TextColor3=Color3.new(1,1,1)
+    b.Font=Enum.Font.GothamSemibold
+    b.TextSize=12
+    b.Text=txt
+    b.Parent=panel
+    Instance.new("UICorner",b).CornerRadius=UDim.new(0,7)
+    return b
+end
+label("B4N  /  MAPA DE BAUS SECRETOS  /  NATAL",12,11,480,28,16,Color3.fromRGB(244,233,255),true)
+local xBtn=button("X",510,8,30,27)
+local detail=label("Aguardando baus na Raid...",14,48,516,152,12)
+local message=label("Mapa passivo: nao troca time nem interfere no combate.",14,200,516,36,11,Color3.fromRGB(157,190,237))
+local caveBtn=button("Marcar Caverna",12,254,155,36)
+local wallBtn=button("Marcar Parede falsa",176,254,174,36)
+local saveBtn=button("Salvar + Copiar",359,254,176,36)
+
+local lines={}
+local seenInst=setmetatable({}, {__mode="k"})
+local seenKeys={}
+local lastSave=0
+local captures=0
+local pending=0
+local conn={}
+local function fmtPos(pos)
+    return string.format("(%.1f, %.1f, %.1f)",pos.X,pos.Y,pos.Z)
+end
+local function pack(pos)
+    return {x=math.floor(pos.X*10+.5)/10,y=math.floor(pos.Y*10+.5)/10,z=math.floor(pos.Z*10+.5)/10}
+end
+local function unpackPos(t)
+    if type(t)~="table" then return nil end
+    if type(t.x)~="number" or type(t.y)~="number" or type(t.z)~="number" then return nil end
+    return Vector3.new(t.x,t.y,t.z)
+end
+local function note(s)
+    local row=os.date("!%H:%M:%S").." | "..tostring(s)
+    table.insert(lines,row)
+    if #lines>250 then table.remove(lines,1) end
+    print("[B4N-MAP] "..row)
+end
+local function save(force)
+    if not force and os.clock()-lastSave<2.5 then return end
+    lastSave=os.clock()
+    data.updatedAt=os.time()
+    if type(writefile)=="function" then
+        local ok,err=pcall(writefile,SAVE_FILE,HttpService:JSONEncode(data))
+        if not ok then warn("[B4N-MAP] JSON: "..tostring(err)) end
+        pcall(writefile,LOG_FILE,table.concat(lines,"\n"))
+    end
+end
+local function getPlayerPos()
+    local char=player.Character
+    local part=char and char:FindFirstChild("HumanoidRootPart")
+    return part and part.Position or nil
+end
+local function position(inst)
+    if not inst or not inst.Parent then return nil end
+    local target=inst
+    if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then target=inst.Parent end
+    if target and target:IsA("Attachment") then return target.WorldPosition end
+    if target and target:IsA("BasePart") then return target.Position end
+    if target and target:IsA("Model") then
+        local ok,p=pcall(function()return target:GetPivot().Position end)
+        if ok then return p end
+    end
+    local part=target and target:FindFirstChildWhichIsA("BasePart",true)
+    return part and part.Position or nil
+end
+local function chestWord(name)
+    local n=tostring(name or ""):lower()
+    return n:find("chest",1,true) or n:find("treasure",1,true)
+        or n:find("bau",1,true) or n:find("baú",1,true)
+        or n:find("secret",1,true)
+end
+local function attributes(inst)
+    local list={}
+    if not inst then return list end
+    local attrs=inst:GetAttributes()
+    for k,v in pairs(attrs) do
+        if #list<16 then
+            local t=typeof(v)
+            if t=="string" or t=="number" or t=="boolean" then list[k]=v
+            else list[k]=tostring(v):sub(1,90) end
+        end
+    end
+    return list
+end
+local function canonical(inst)
+    if not inst or not inst.Parent then return nil end
+    local p=inst
+    local chosen=nil
+    for i=1,5 do
+        if not p or p==workspace then break end
+        if (p:IsA("Model") or p:IsA("BasePart"))
+            and (p:GetAttribute("ChestId")~=nil
+                or CS:HasTag(p,"Chest")
+                or chestWord(p.Name)) then
+            chosen=p
+        end
+        p=p.Parent
+    end
+    if chosen then return chosen end
+    if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
+        local parent=inst.Parent
+        if parent and parent:IsA("Attachment") then parent=parent.Parent end
+        return parent
+    end
+    return inst
+end
+local function candidate(inst)
+    if not inst or not inst.Parent or not inst:IsDescendantOf(workspace) then return false,nil end
+    if not (inst:IsA("Model") or inst:IsA("BasePart")
+        or inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector")) then
+        return false,nil
+    end
+    if inst:IsA("Model") and inst:FindFirstChildOfClass("Humanoid") then return false,nil end
+    local root=canonical(inst)
+    if not root then return false,nil end
+    local tags=CS:GetTags(root)
+    local cid=root:GetAttribute("ChestId")
+    local signals={}
+    local score=0
+    if cid~=nil then score=score+7 table.insert(signals,"ChestId") end
+    if CS:HasTag(root,"Chest") then score=score+7 table.insert(signals,"tag Chest") end
+    if chestWord(root.Name) then score=score+3 table.insert(signals,"nome") end
+    local pr=nil
+    if inst:IsA("ProximityPrompt") then pr=inst end
+    if not pr then pr=root:FindFirstChildWhichIsA("ProximityPrompt",true) end
+    local click=inst:IsA("ClickDetector") and inst or root:FindFirstChildWhichIsA("ClickDetector",true)
+    if pr then
+        score=score+2
+        table.insert(signals,"prompt")
+        local action=(tostring(pr.ActionText).." "..tostring(pr.ObjectText)):lower()
+        if chestWord(action) or action:find("open",1,true)
+            or action:find("claim",1,true) or action:find("abrir",1,true) then
+            score=score+2
+        end
+    end
+    if click then score=score+2 table.insert(signals,"click") end
+    if score<3 then return false,nil end
+    -- Holiday gift enemies and decorative effects are different from chests.
+    local low=root.Name:lower()
+    if (low:find("gift") or low:find("present")) and not cid
+        and not CS:HasTag(root,"Chest") then return false,nil end
+    local pos=position(root) or position(inst)
+    if not pos then return false,nil end
+    return true,{
+        root=root,pos=pos,tags=tags,cid=cid,score=score,
+        signals=table.concat(signals,"+"),prompt=pr,
+        click=click,kind=inst.ClassName
+    }
+end
+local function distanceXZ(a,b)
+    local dx=a.X-b.X
+    local dz=a.Z-b.Z
+    return math.sqrt(dx*dx+dz*dz)
+end
+local function siteFor(pos)
+    local best,bestDistance=nil,math.huge
+    for id,site in pairs(data.sites) do
+        local p=unpackPos(site.position)
+        if p then
+            local d=distanceXZ(pos,p)
+            if d<bestDistance then best=id bestDistance=d end
+        end
+    end
+    if best and bestDistance<52 then return best end
+    local id=tostring(#data.sites+1)
+    while data.sites[id] do id=tostring(tonumber(id)+1) end
+    data.sites[id]={id=id,position=pack(pos),firstSeen=os.time(),lastSeen=os.time(),count=0}
+    return id
+end
+local function classify(pos,path)
+    local lower=path:lower()
+    if lower:find("cave") or lower:find("cavern") or lower:find("gruta") then return "Caverna" end
+    if lower:find("falsewall") or lower:find("fakewall") or lower:find("parede") then return "Parede falsa" end
+    for name,record in pairs(data.anchors) do
+        local vec=unpackPos(record.position)
+        if vec and distanceXZ(pos,vec)<90 then return name end
+    end
+    return nil
+end
+local function capture(inst,source)
+    if not alive then return end
+    local gm=tostring(workspace:GetAttribute("GamemodeId") or "")
+    if gm~="raid" then return end
+    local yes,c=candidate(inst)
+    if not yes then return end
+    local root=c.root
+    if seenInst[root] then return end
+    local key=tostring(root:GetFullName()).."|"..fmtPos(c.pos)
+    -- Same object observed through multiple descendants is one discovery.
+    seenInst[root]=true
+    if seenKeys[key] then return end
+    seenKeys[key]=true
+    local siteId=siteFor(c.pos)
+    local site=data.sites[siteId]
+    local path=root:GetFullName()
+    local loc=classify(c.pos,path)
+    if loc then site.label=loc end
+    site.position=pack(c.pos)
+    site.lastSeen=os.time()
+    site.count=(site.count or 0)+1
+    local observed={
+        timestamp=os.time(),jobId=runId,siteId=siteId,
+        position=pack(c.pos),source=source,score=c.score,
+        name=root.Name,path=path:sub(1,300),class=root.ClassName,
+        tags=c.tags,chestId=c.cid~=nil and tostring(c.cid) or nil,
+        signals=c.signals,attributes=attributes(root),
+        prompt=c.prompt and {
+            name=c.prompt.Name,enabled=c.prompt.Enabled,
+            action=c.prompt.ActionText,object=c.prompt.ObjectText
+        } or nil,click=c.click~=nil,
+        playerPosition=getPlayerPos() and pack(getPlayerPos()) or nil
+    }
+    table.insert(data.observations,observed)
+    if #data.observations>240 then table.remove(data.observations,1)end
+    captures=captures+1
+    note(string.format("SITE %s [%s] XYZ=%s score=%d cid=%s via=%s path=%s",
+        siteId,tostring(site.label or "a identificar"),
+        fmtPos(c.pos),c.score,tostring(c.cid),source,path:sub(1,150)))
+    save(true)
+end
+local function watch(inst)
+    if not alive then return end
+    local ok=pcall(capture,inst,"spawn")
+    if not ok then return end
+    if inst:IsA("Model") or inst:IsA("BasePart") then
+        task.delay(.4,function()if alive then pcall(capture,inst,"after spawn 0.4s")end end)
+        task.delay(1.3,function()if alive then pcall(capture,inst,"after spawn 1.3s")end end)
+    end
+end
+table.insert(conn,workspace.DescendantAdded:Connect(watch))
+table.insert(conn,CS:GetInstanceAddedSignal("Chest"):Connect(watch))
+
+local function mark(name)
+    local pos=getPlayerPos()
+    if not pos then message.Text="Personagem ainda nao carregado." return end
+    data.anchors[name]={position=pack(pos),markedAt=os.time(),jobId=runId}
+    local n=0
+    for _,site in pairs(data.sites) do
+        local sitePos=unpackPos(site.position)
+        if sitePos and distanceXZ(sitePos,pos)<90 then
+            site.label=name
+            n=n+1
+        end
+    end
+    note("ANCHOR "..name.." XYZ="..fmtPos(pos).." sites vinculados="..tostring(n))
+    message.Text="Referencia marcada: "..name.." "..fmtPos(pos)
+    save(true)
+end
+caveBtn.MouseButton1Click:Connect(function()mark("Caverna")end)
+wallBtn.MouseButton1Click:Connect(function()mark("Parede falsa")end)
+saveBtn.MouseButton1Click:Connect(function()
+    save(true)
+    local textReport="B4N Natal / PlaceId "..tostring(game.PlaceId).."\n"
+    for id,site in pairs(data.sites) do
+        local p=unpackPos(site.position)
+        if p then
+            textReport=textReport..string.format("Local %s | %s | XYZ=%s | avistamentos=%d\n",
+                id,tostring(site.label or "nao identificado"),fmtPos(p),site.count or 0)
+        end
+    end
+    if type(setclipboard)=="function" then
+        pcall(setclipboard,textReport)
+        message.Text="Mapa salvo e resumo copiado. Arquivo: "..SAVE_FILE
+    else
+        message.Text="Mapa salvo. Copia automatica indisponivel."
+    end
+    print(textReport)
+end)
+local function stop()
+    alive=false
+    env.__B4N_HOLIDAY_MAPPER_V2_RUNNING=false
+    for _,connection in ipairs(conn) do pcall(function()connection:Disconnect()end)end
+    save(true)
+    if gui then gui:Destroy() end
+end
+xBtn.MouseButton1Click:Connect(stop)
+gui.Destroying:Connect(function()
+    if alive then
+        alive=false
+        env.__B4N_HOLIDAY_MAPPER_V2_RUNNING=false
+        for _,connection in ipairs(conn) do pcall(function()connection:Disconnect()end)end
+        save(true)
+    end
+end)
+env.__B4N_HOLIDAY_MAPPER_V2_RUNNING=true
+note("Mapeador iniciado; place="..tostring(game.PlaceId).."; gameMode="..tostring(workspace:GetAttribute("GamemodeId")))
+task.spawn(function()
+    while alive do
+        -- Periodic rescan catches ChestId added after the model was spawned.
+        if tostring(workspace:GetAttribute("GamemodeId") or "")=="raid" then
+            for _,d in ipairs(workspace:GetDescendants()) do
+                if not alive then break end
+                if d:IsA("Model") or d:IsA("BasePart")
+                    or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
+                    pcall(capture,d,"periodic")
+                end
+            end
+        end
+        local siteList={}
+        for id,site in pairs(data.sites) do
+            local p=unpackPos(site.position)
+            if p then
+                table.insert(siteList,{id=id,p=p,label=site.label or "desconhecido",count=site.count or 0})
+            end
+        end
+        table.sort(siteList,function(a,b)return tonumber(a.id)<tonumber(b.id)end)
+        local display={}
+        for i=1,math.min(#siteList,3) do
+            local site=siteList[i]
+            table.insert(display,string.format("Local %s [%s]  %s  (%d deteccoes)",
+                site.id,site.label,fmtPos(site.p),site.count))
+        end
+        if #display==0 then
+            table.insert(display,"Ainda nao ha coordenadas confirmadas.")
+            table.insert(display,"Aguardando aparecer um bau apos derrotar os guardas.")
+        end
+        detail.Text=string.format("Modo: %s | Registros: %d | Locais: %d\n%s\n\n%s",
+            tostring(workspace:GetAttribute("GamemodeId") or "outro"),
+            captures,#siteList,table.concat(display,"\n"),
+            "Arquivos: "..SAVE_FILE.." e "..LOG_FILE)
+        save(false)
+        task.wait(4)
+    end
+end)
+return "B4N HolidayChest Mapper v2 ativo. Captura coordenadas em tempo real."
