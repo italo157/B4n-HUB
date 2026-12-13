@@ -2204,7 +2204,20 @@ local function dualRaidChestStep(statusLabel)
     -- A completed result scene must not re-equip Combat every 30 seconds.
     -- Preserve any manual formation change made after the final chests.
     if not b4nRaidFinishedConfirmed() then
-        state.raidFinalChestCompleted=false
+        -- A results-GUI flicker is not a new match; don't re-open the
+        -- final chests and override a manually selected lineup.
+        local running=false
+        if ClientMatchResultsService and ClientMatchResultsService.MatchOngoing then
+            local fu=safeRequire(ReplicatedStorage:FindFirstChild("Packages")
+                and ReplicatedStorage.Packages:FindFirstChild("Fusion"))
+            if fu and fu.peek then
+                local ok,value=pcall(fu.peek,ClientMatchResultsService.MatchOngoing)
+                running=ok and value==true
+            end
+        end
+        if running or (workspace:GetAttribute("GamemodeId") or "")~="raid" then
+            state.raidFinalChestCompleted=false
+        end
         return false
     end
     if state.raidFinalChestCompleted then return false end
