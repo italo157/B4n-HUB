@@ -6800,6 +6800,7 @@ do
 	createToggleRow(farmR, "Pior Spirit User", UDim2.fromOffset(8,152), UDim2.new(1,-16,0,30), state.prioritizeOverworldBoss, THEME.amber, function(v) state.prioritizeOverworldBoss=v end)
 	createToggleRow(farmR, "Prior Highest-Gem Camps", UDim2.fromOffset(8,188), UDim2.new(1,-16,0,30), state.prioritizeGemCamps, THEME.green, function(v) state.prioritizeGemCamps=v end)
 	createToggleRow(farmR, "Server Hop (Spirit User)", UDim2.fromOffset(8,224), UDim2.new(1,-16,0,30), state.hopForMiniBoss, THEME.purple, function(v) state.hopForMiniBoss=v end)
+    createToggleRow(farmR, "Spirit User: Abrir Bau com Drop", UDim2.fromOffset(8,260), UDim2.new(1,-16,0,30), state.spiritUserDropTeam, THEME.green, function(v) state.spiritUserDropTeam=v saveConfig() end)
 
 	local bL, bR = createCard(fBossV, UDim2.fromOffset(0,0), UDim2.new(0.5,-4,1,0)), createCard(fBossV, UDim2.new(0.5,4,0,0), UDim2.new(0.5,-4,1,0))
 	createStateButton(bL, "Auto Overworld Boss", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,32), "autoBoss", function(on) if not on then cancelActiveTween() retreatUnits() statusBadge.Text="  Idle" end end)
@@ -7087,6 +7088,7 @@ do
 	createToggleRow(rR, "Auto Open Raid Chests", UDim2.fromOffset(8,152), UDim2.new(1,-16,0,30), state.autoOpenChests, THEME.green, function(v) state.autoOpenChests=v state.autoOpenChest=v end)
 	createToggleRow(rR, "Open Big / Key Chests", UDim2.fromOffset(8,188), UDim2.new(1,-16,0,30), state.openKeyChests, THEME.amber, function(v) state.openKeyChests=v end)
 	createToggleRow(rR, "Safe Weeping Bud (Kite)", UDim2.fromOffset(8,224), UDim2.new(1,-16,0,30), state.raidSafeWeepingBud, THEME.amber, function(v) state.raidSafeWeepingBud=v end)
+    createToggleRow(rR, "Trocar Raid ao fechar/virar dia", UDim2.fromOffset(8,260), UDim2.new(1,-16,0,30), state.raidAutoRotate, THEME.green, function(v) state.raidAutoRotate=v saveConfig() end)
 
 	local boonsCard = createCard(bV, UDim2.fromOffset(0,0), UDim2.new(1,0,1,0))
 	mkLbl(boonsCard, UDim2.fromOffset(10,6), UDim2.new(0.65,0,0,22), "Prioridade das cartas (#1 = maior)", THEME.muted, 11, false, Enum.Font.GothamSemibold)
@@ -7843,6 +7845,19 @@ function state.mainStep()
 		state._fn_autoClaimFinishedQuestsAction()
 	end
 	local gm = workspace:GetAttribute("GamemodeId") or "overworld"
+    -- The Spirit Drop collector never leaves the wrong formation running.
+    -- Retry recovery before any new raid or overworld combat activity.
+    if gm=="overworld" and state.spiritDropRestorePending then
+        local ok,why=dualSwitch(state.spiritDropRestorePending)
+        if ok and dualSame(dualCurrent(),state.spiritDropRestorePending) then
+            state.spiritDropRestorePending=nil
+            state.spiritDropStatus="Combate restaurado apos coleta Spirit User"
+        else
+            state.spiritDropStatus="Recuperando time de Combate: "..tostring(why)
+            if statusBadge then pcall(function()statusBadge.Text="  [Spirit] Restaurando time de Combate"end)end
+            return
+        end
+    end
     if gm=="raid" and state.autoRaid and (tonumber(state.giftRaidRunStartUnix) or 0)==0 then
         state.giftRaidRunStartUnix=os.time()
         state.giftRaidMeasured=false
@@ -7878,7 +7893,9 @@ function state.mainStep()
                 -- Christmas collection is coordinated by giftDoCycle before Raid launch.
                 -- Never collect directly here or the two automations will fight.
 
-				if allowOther and state.autoOpenChests and not state.isDoingBossRun and not state.isDoingQuestAction and (os.clock() - state.lastChestCheck) >= 2.5 then
+				if allowOther and state.autoOpenChests and not state.isDoingBossRun and not state.isDoingQuestAction
+                    and not (state.autoFarm and state.spiritUserDropTeam and state.lastMiniBossTarget)
+                    and (os.clock() - state.lastChestCheck) >= 2.5 then
 					state.lastChestCheck = os.clock() openEligibleChests(resolveWorldName(state.farmWorld), state.openKeyChests, statusBadge)
 				end
 				if topTask == "autoBoss" and state.autoBoss and not state.isDoingBossRun and not state.isDoingQuestAction and os.clock() >= state.bossCooldownEnd then
@@ -7916,9 +7933,11 @@ function state.mainStep()
 							local bossWorld = state._fn_getLiveBossCampWorld()
 							if (not bossWorld) and state.huntingMiniBossWorld and state.lastMiniBossTarget then
 								local huntW = state.huntingMiniBossWorld
-								statusBadge.Text = "  Spirit User killed! Claiming chest..."
-								task.wait(0.9)
-								openEligibleChests(huntW, state.openKeyChests, statusBadge)
+								statusBadge.Text = "  Spirit User derrotado: procurando bau com Drop..."
+                                if state.spiritUserClaimChestWithDrop then
+                                    state.spiritUserClaimChestWithDrop(huntW,state.spiritLastBossPosition,statusBadge)
+                                end
+                                state.spiritLastBossPosition=nil
 								state.updateSpiritUserRespawnFromMarkers()
 								if not state.spiritUserRespawnAt then state.spiritUserRespawnAt = os.time() + 120 end
 								state.huntingMiniBossWorld = nil
@@ -7953,6 +7972,8 @@ function state.mainStep()
 							if liveMiniBoss then
 								state.sawMiniBossAt = os.clock()
 								state.lastMiniBossTarget = liveMiniBoss
+                                local bossPart=liveMiniBoss:FindFirstChild("HumanoidRootPart") or liveMiniBoss.PrimaryPart
+                                if bossPart then state.spiritLastBossPosition=bossPart.Position end
 								if target ~= liveMiniBoss then target = nil end
 							else
 								if state.lastMiniBossTarget and target == state.lastMiniBossTarget then
@@ -7964,7 +7985,10 @@ function state.mainStep()
 								state.lastMiniBossTarget = nil
 								if state.hopForMiniBoss and (os.clock() - state.scriptLoadedAt) >= 6 then
 									if not state.sawMiniBossAt or (os.clock() - state.sawMiniBossAt) >= 6.5 then
-										openEligibleChests(wn, state.openKeyChests, statusBadge)
+										-- Do not claim Spirit chest with combat formation before Drop swap.
+                                        if not state.spiritUserDropTeam then
+                                            openEligibleChests(wn,state.openKeyChests,statusBadge)
+                                        end
 										if hopToNextPublicServer(statusBadge) then skipCombat = true end
 									end
 								end
