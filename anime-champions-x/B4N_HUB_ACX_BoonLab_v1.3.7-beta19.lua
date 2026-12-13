@@ -392,7 +392,7 @@ local state = {
     raidCooldownHoldPhase = nil, raidCooldownHoldLastLogAt = 0, raidCooldownHoldTrace = {},
     raidCooldownHoldLastProbeAt = 0, raidCooldownHoldLastVisibleAt = 0,
     raidCooldownHoldInvisibleLastLogAt = 0, raidFinalChestCompleted = false,
-    raidRetryAfterDefeat = true, raidDefeatDetected = false, raidDefeatResultLogged = false,
+    raidRetryAfterDefeat = true, raidDefeatDetected = false, raidDefeatResultLogged = false, raidRegroupOnly = false,
 	taskPriority = { "autoRaid", "autoStage", "autoTower", "autoBoss", "fullAutoQuest", "autoFarm" },
 	TASK_META = {
 		autoRaid = "Auto Raid",
@@ -5304,7 +5304,8 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
         if gm=="raid" and state.autoRaid
             and (state.raidStayInRaidOnCooldown~=false
                 or (state.raidRetryAfterDefeat~=false
-                    and state.raidDefeatDetected==true))
+                    and (state.raidDefeatDetected==true
+                        or state.raidRegroupOnly==true)))
             and (state.raidCooldownHoldPhase=="waiting"
                 or state.raidCooldownHoldPhase=="unknown"
                 or state.raidCooldownHoldPhase=="ready") then
@@ -5382,6 +5383,7 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
         state.raidCooldownHoldLastProbeAt=0
         state.raidDefeatDetected=false
         state.raidDefeatResultLogged=false
+        state.raidRegroupOnly=false
         return false
     end
     state.raidCooldownHoldLastVisibleAt=os.clock()
@@ -5397,6 +5399,7 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
             state.raidCooldownHoldPhase=nil
             state.raidDefeatDetected=false
             state.raidDefeatResultLogged=false
+            state.raidRegroupOnly=false
             return false
         end
 	end
@@ -5470,6 +5473,7 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
             warn("[B4N Raid beta19] DERROTA_DETECTADA: votar Retry na mesma Raid")
         end
         state.raidDefeatDetected=defeatResult or state.raidDefeatDetected==true
+        state.raidRegroupOnly=onlyRegroup or state.raidRegroupOnly==true
         local liveWait = state.getLiveRaidCooldownSecs
             and state.getLiveRaidCooldownSecs(state.raidTier) or nil
         local now=os.clock()
@@ -5633,7 +5637,7 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
         and not (state.raidStayInRaidOnCooldown~=false
             and state.raidCooldownHoldPhase~=nil)
         and not (state.raidRetryAfterDefeat~=false
-            and (state.raidDefeatDetected==true or onlyRegroup)) then
+            and (state.raidDefeatDetected==true or state.raidRegroupOnly==true)) then
         voteOverride="lobby"
     end
 	local opt = voteOverride or state.afterMatchVote or "retry"
@@ -5641,7 +5645,7 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
     -- Continue on the SAME Raid instance; use cooldown waiting when needed.
     if (workspace:GetAttribute("GamemodeId") or "")=="raid"
         and state.autoRaid and state.raidRetryAfterDefeat~=false
-        and (state.raidDefeatDetected==true or onlyRegroup) then
+        and (state.raidDefeatDetected==true or state.raidRegroupOnly==true) then
         opt="retry"
     end
     -- While preserving the current result scene, never accept a lobby vote.
