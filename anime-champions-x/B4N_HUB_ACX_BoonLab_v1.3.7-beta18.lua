@@ -2215,6 +2215,16 @@ local function dualRaidChestStep(statusLabel)
                 running=ok and value==true
             end
         end
+        if not running and state.raidFinalChestCompleted
+            and state.raidCooldownHoldPhase==nil then
+            local _,_,hrp=getCharacterParts()
+            if hrp then
+                local ok,target=pcall(findNearestInstanceEnemy,hrp.Position)
+                if ok and target and target.Parent then
+                    running=true -- targetable wave confirms a new run
+                end
+            end
+        end
         if running or (workspace:GetAttribute("GamemodeId") or "")~="raid" then
             state.raidFinalChestCompleted=false
         end
@@ -5301,6 +5311,18 @@ local function handleMatchResultsVote(statusLabel, voteOverride, postWaitSec)
                 and ClientMatchResultsService.MatchOngoing then
                 local okV,val=pcall(fu.peek,ClientMatchResultsService.MatchOngoing)
                 confirmedRunning=okV and val==true
+            end
+            if not confirmedRunning
+                and state.raidCooldownHoldPhase=="ready"
+                and os.clock()-(state.raidCooldownHoldLastVisibleAt or os.clock())>7 then
+                local _,_,hrp=getCharacterParts()
+                if hrp then
+                    local ok,target=pcall(findNearestInstanceEnemy,hrp.Position)
+                    if ok and target and target.Parent then
+                        confirmedRunning=true -- new wave despite stale Fusion
+                        warn("[B4N Raid Cooldown] Nova wave detectada; encerrando espera")
+                    end
+                end
             end
             if not confirmedRunning then
                 local now=os.clock()
