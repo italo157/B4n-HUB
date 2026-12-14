@@ -29,6 +29,10 @@ local function done()
     env[KEY]=nil
 end
 local function run()
+    if workspace:GetAttribute("GamemodeId")=="raid" then
+        log("TESTE_CANCELADO","Dentro de Raid: teste local desativado para nao afetar o farm. Execute no lobby com Auto Raid pausado.")
+        return
+    end
     local client=RS:FindFirstChild("Client")
     local services=client and client:FindFirstChild("services")
     local cds=readModule(services,"ClientDataService")
@@ -54,6 +58,10 @@ local function run()
         return
     end
     log("ANTES","used="..initial.." period="..tostring(period))
+    if initial==1 then
+        log("TESTE_CANCELADO","used ja e 1; mudanca nao revelaria nenhum efeito")
+        return
+    end
     local okWrite,err=pcall(function() snapshot.used=1 end)
     if not okWrite then
         log("ALTERACAO_BLOQUEADA","tabela imutavel: "..tostring(err))
