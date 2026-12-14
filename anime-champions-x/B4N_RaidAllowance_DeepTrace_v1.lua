@@ -3,6 +3,7 @@
 -- Execute dentro da Raid. Logs: B4N_RaidAllowance_DeepTrace_v1.txt
 local RS=game:GetService("ReplicatedStorage")
 local Players=game:GetService("Players")
+local CollectionService=game:GetService("CollectionService")
 local player=Players.LocalPlayer
 local env=(type(getgenv)=="function" and getgenv()) or _G
 local KEY="__B4N_RAID_ALLOWANCE_DT_V1"
@@ -251,6 +252,30 @@ watch("MatchResults_Snapshot",function(v)
     if type(v)~="table" then note("RESULTADO_SNAPSHOT","payload nao estruturado"); return end
     note("RESULTADO_SNAPSHOT","mode="..tostring(v.mode).." outcome="..tostring(v.outcome).." rewards="..rewards(v.rewards))
 end)
+-- Detecao opcional de HP zero quando o jogo etiqueta o chefe como Boss/RaidBoss.
+-- Nao presume que a tag identifica o chefe FINAL; se nao houver tag, use MARCAR BOSS.
+local bossHealth=setmetatable({},{__mode="k"})
+local function inspectBossTag()
+    if workspace:GetAttribute("GamemodeId")~="raid" then return end
+    for _,tag in ipairs({"Boss","RaidBoss"}) do
+        local ok,objects=pcall(function() return CollectionService:GetTagged(tag) end)
+        if ok and type(objects)=="table" then
+            for _,obj in ipairs(objects) do
+                if obj and obj.Parent then
+                    local humanoid=obj:IsA("Humanoid") and obj or obj:FindFirstChildWhichIsA("Humanoid",true)
+                    if humanoid then
+                        local hp=humanoid.Health
+                        local prev=bossHealth[humanoid]
+                        if prev~=nil and prev>0 and hp<=0 then
+                            note("BOSS_TAG_HP_ZERO","tag="..tag.." name="..tostring(obj.Name).." (nao confirma chefe final)")
+                        end
+                        bossHealth[humanoid]=hp
+                    end
+                end
+            end
+        end
+    end
+end
 local lastAllowance,lastLeft,lastMatch,lastResults
 local function check()
     local f=data and data.Fusion
@@ -300,6 +325,7 @@ task.spawn(function()
         if now-lastInventory>=1 then
             lastInventory=now
             pcall(inventoryCheck)
+            pcall(inspectBossTag)
         end
         if now-lastHeartbeat>=45 then
             lastHeartbeat=now
