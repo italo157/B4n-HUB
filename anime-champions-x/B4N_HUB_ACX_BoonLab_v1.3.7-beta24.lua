@@ -2405,7 +2405,9 @@ function state.spiritUserClaimChestWithDrop(world,bossPosition,statusLabel)
             local found,foundId,foundPos=nil,nil,nil
             local deadline=os.clock()+seconds
             repeat
-                if state.infinityFarmEnabled and state.giftEventPending then
+                if state.infinityFarmEnabled and state.autoChristmasGifts
+                    and state.giftDetectDue then state.giftDetectDue() end
+                if state.infinityFarmEnabled and (state.giftEventPending or state.giftBusy) then
                     spiritLog("PAUSA_COLETA_EVENTO","presentes prioritarios")
                     return nil,nil,nil
                 end
