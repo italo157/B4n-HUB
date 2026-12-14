@@ -8726,7 +8726,21 @@ function state.mainStep()
 		state._fn_autoClaimFinishedQuestsAction()
 	end
 	local gm = workspace:GetAttribute("GamemodeId") or "overworld"
-    if state.infinityFarmEnabled and state.infinityStep then state.infinityStep(statusBadge) end
+    if state.infinityFarmEnabled and state.infinityStep then
+        state.infinityStep(statusBadge)
+        if state.infinityPhase~=state.infinityLastLoggedPhase then
+            state.infinityLastLoggedPhase=state.infinityPhase
+            local line=os.date("%Y-%m-%d %H:%M:%S").." | "..tostring(state.infinityPhase)..
+                " | "..tostring(state.infinityStatus)
+            if type(state.infinityTrace)~="table" then state.infinityTrace={} end
+            table.insert(state.infinityTrace,line)
+            while #state.infinityTrace>120 do table.remove(state.infinityTrace,1) end
+            warn("[B4N Infinity] "..line)
+            if type(writefile)=="function" then
+                pcall(writefile,"B4N_InfinityFarm_beta20.txt",table.concat(state.infinityTrace,"\n"))
+            end
+        end
+    end
     if gm=="overworld" and state.spiritWatchStep then state.spiritWatchStep() end
     -- Block Auto Farm while collecting the Spirit chest with the Drop team.
     if gm=="overworld" and state.spiritDropBusy then return end
