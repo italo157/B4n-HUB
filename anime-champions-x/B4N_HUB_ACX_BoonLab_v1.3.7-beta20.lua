@@ -7181,7 +7181,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(320, 15), "V1.3.7-BETA20  |  INFINITY FARM", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.7-BETA20  |  INFINITY FARM", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -7269,6 +7269,7 @@ local function closeActiveDropdown() if activePopup then activePopup:Destroy() a
 
 local B4N_CARDS = {}
 local B4N_CARD_TITLES = {
+    "Infinity Farm — Controle", "Infinity Farm — Spots",
     "Farm Automático", "Combate e Prioridades", "Chefes do Mundo", "Baús e Reparos",
     "Missões Automáticas", "Tipos de Missões", "Teleportes", "Comerciantes",
     "Recompensas", "Códigos e Presentes", "Invocação Rápida", "Proteção de Personagens",
@@ -9245,6 +9246,10 @@ do
             UDim2.new(0.5,-20,0,46),
             i==1 and THEME.accent or THEME.control,
             function()
+                if i==1 and state.infinityFarmEnabled then
+                    gotoTab("Infinity")
+                    return
+                end
                 if i==1 then
                     state.autoRaid = not state.autoRaid
                     if state.autoRaid then state.raidLastStopReason=nil end
