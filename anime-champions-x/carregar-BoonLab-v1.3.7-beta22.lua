@@ -1,6 +1,6 @@
 -- B4N HUB ACX v1.3.7-beta22 | INFINITY FARM - ANT INVASION
 -- Pinned version. Beta19/20/21 remain available.
-local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/663f3870250bfeea667ad86dbfb17a41eed3e814/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta22.lua?b4n=137b22"
+local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/d34e04490ac0c693c3083e255b9680363f53d8f1/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta22.lua?b4n=137b22"
 local function fail(stage,reason)
     local txt="[B4N beta22] "..tostring(stage).." | "..tostring(reason)
     warn(txt)
