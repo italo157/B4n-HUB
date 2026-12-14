@@ -1,6 +1,6 @@
 -- B4N HUB ACX v1.3.7-beta20 | INFINITY FARM
 -- Versao separada, codigo fixado em commit; nao substitui a Beta 19.
-local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/33ec2c9673bf9b086fb3caea98253d6b931f7baf/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta20.lua?b4n=137b20"
+local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/a8c43e5e7b057668d9fc5a93c65d3da1ce61e5d1/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta20.lua?b4n=137b20"
 local function fail(step,reason)
     local message="[B4N beta20] "..tostring(step)..": "..tostring(reason)
     warn(message)
