@@ -2482,6 +2482,11 @@ function state.spiritUserClaimChestWithDrop(world,bossPosition,statusLabel)
         spiritLog("OPEN_CHEST_SOLICITADO","sent="..tostring(sent)..
             " id="..tostring(id).." detail="..tostring(reason))
         if sent and state.infinityFarmEnabled then
+            if state.infinitySpiritChestHold then
+                state.infinitySpiritChestHold.openRequestAt=os.clock()
+                state.infinitySpiritChestHold.openRequestChest=chest
+                state.infinitySpiritChestHold.openRequestId=id
+            end
             -- FireServer succeeded is not proof that the server awarded the
             -- chest. Wait briefly for removal or a changed eligibility flag.
             local confirmed=false
@@ -4641,6 +4646,17 @@ do
         -- chest has been requested with Drop and Combat has been restored.
         local hold=state.infinitySpiritChestHold
         if hold then
+            -- A server replication delay can exceed our initial 3s check.
+            -- Accept a late removal/claim-eligibility update without ever
+            -- reopening an already collected chest or farming prematurely.
+            if not hold.claimRequested and hold.openRequestAt and hold.openRequestChest then
+                local chest=hold.openRequestChest
+                local eligible=isChestEligible(chest,state.openKeyChests)
+                if not eligible then
+                    hold.claimRequested=true
+                    hold.status="BAU CONFIRMADO ATRASADO; RESTAURANDO COMBATE"
+                end
+            end
             local combat=dualSelectIds("combat")
             local restored=not state.spiritDropBusy and not state.spiritDropRestorePending
                 and combat and dualSame(dualCurrent(),combat)
