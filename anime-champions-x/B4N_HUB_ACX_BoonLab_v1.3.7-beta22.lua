@@ -2479,7 +2479,9 @@ local function spiritDeath(reason)
     spiritLog("MORTE_DETECTADA",reason.." world="..tostring(world))
     if state.infinityFarmEnabled then
         state.infinitySpiritKills=(tonumber(state.infinitySpiritKills) or 0)+1
-        state.spiritUserRespawnAt=os.time()+300 -- fallback; marker BossRespawnAt can supersede
+        state.infinitySpiritLastDefeatedUnix=os.time()
+        state.infinityNextSpiritProbeAt=os.time()+300
+        state.spiritUserRespawnAt=os.time()+300 -- marker BossRespawnAt can supersede
     end
     task.spawn(function()
         task.wait(0.2)
@@ -4586,9 +4588,9 @@ do
                 state.infinitySpiritProbeStartedAt=os.clock()
             end
             if os.clock()-state.infinitySpiritProbeStartedAt>=10 then
-                state.infinityNextSpiritProbeAt=now+45
+                state.infinityNextSpiritProbeAt=now+60
                 state.infinitySpiritProbeStartedAt=0
-                if not respawn or now>=respawn then state.spiritUserRespawnAt=now+45 end
+                if not respawn or now>=respawn then state.spiritUserRespawnAt=now+60 end
                 targetWorld=antWorld
             end
         elseif currentWorld~="city" then
@@ -4596,6 +4598,9 @@ do
         end
         if targetWorld==nil then
             state.farmWorld="Current"
+            state.infinityCombatWorld=nil
+            state.currentTarget=nil
+            state.clickedTarget=nil
             state.infinityPhase="MAPA"
             state.infinityStatus="Ant Invasion nao identificado: escolha o mundo no menu"
             return
