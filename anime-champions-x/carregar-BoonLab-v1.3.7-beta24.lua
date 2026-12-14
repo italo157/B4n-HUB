@@ -1,6 +1,6 @@
 -- B4N HUB ACX v1.3.7-beta24 | INFINITY FARM - ANT INVASION
 -- Pinned version. Beta19/20/21/22/23 remain available.
-local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/4ac5f440a271aadeeaa4f4286ebe31f769f2df2b/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta24.lua?b4n=137b24"
+local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/bed1fa370a2ca6736c78786f0db56a4a68daa7c6/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta24.lua?b4n=137b24"
 local function fail(stage,reason)
     local txt="[B4N beta24] "..tostring(stage).." | "..tostring(reason)
     warn(txt)
@@ -29,6 +29,7 @@ local markers={
     "INFINITY_TRAVA_ATIVADA",
     "BAU_DETECTADO_ANTES_DROP",
     "BAU_COLETA_CONFIRMADA",
+    "BAU CONFIRMADO ATRASADO; RESTAURANDO COMBATE",
     "state.infinitySpiritChestHold",
     "createTab(\"Infinity\",1)",
 }
