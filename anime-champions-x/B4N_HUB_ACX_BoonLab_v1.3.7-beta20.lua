@@ -4018,7 +4018,44 @@ end
 -- B4N INFINITY FARM beta20: isolated scheduler and live gem-camp profiler.
 -- Reuse the proven Spirit and Christmas collectors; do not implement competing workers.
 do
-    local session={spots={},top={},lastScan=-100,lastSample=-100,lastGemAt=0,previousGem=nil,previousSampleAt=nil,activeCamp=nil}
+    local session={spots={},top={},lastScan=-100,lastSample=-100,lastProfileSave=-100,
+        lastGemAt=0,previousGem=nil,previousSampleAt=nil,activeCamp=nil}
+    local PROFILE_FILE="B4N_InfinityFarm_Spots_beta20.json"
+    local function saveProfile()
+        if type(writefile)~="function" then return false end
+        local profile={version=1,spots={}}
+        for key,slot in pairs(session.spots) do
+            if (tonumber(slot.seconds) or 0)>0 or (tonumber(slot.visits) or 0)>0 then
+                profile.spots[key]={world=tostring(slot.world),name=tostring(slot.name),
+                    gained=math.max(0,tonumber(slot.gained) or 0),
+                    seconds=math.max(0,tonumber(slot.seconds) or 0),
+                    visits=math.max(0,tonumber(slot.visits) or 0)}
+            end
+        end
+        local ok,json=pcall(HttpService.JSONEncode,HttpService,profile)
+        return ok and pcall(writefile,PROFILE_FILE,json)
+    end
+    if type(isfile)=="function" and type(readfile)=="function" then
+        local ok,raw=pcall(function()
+            return isfile(PROFILE_FILE) and readfile(PROFILE_FILE) or nil
+        end)
+        if ok and type(raw)=="string" and #raw<220000 then
+            local valid,profile=pcall(HttpService.JSONDecode,HttpService,raw)
+            if valid and type(profile)=="table" and type(profile.spots)=="table" then
+                local count=0
+                for key,slot in pairs(profile.spots) do
+                    count=count+1
+                    if count>300 then break end
+                    if type(key)=="string" and #key<150 and type(slot)=="table" then
+                        session.spots[key]={key=key,world=tostring(slot.world or ""),
+                            name=tostring(slot.name or ""),gained=math.max(0,tonumber(slot.gained) or 0),
+                            seconds=math.max(0,tonumber(slot.seconds) or 0),
+                            visits=math.max(0,tonumber(slot.visits) or 0)}
+                    end
+                end
+            end
+        end
+    end
     local FLAGS={"autoFarm","autoRaid","autoStage","autoTower","autoBoss","fullAutoQuest",
         "autoChristmasGifts","prioritizeOverworldBoss","prioritizeGemCamps",
         "autoWorldTravel","hopForMiniBoss","autoOpenChests","moveMode","farmWorld"}
@@ -4069,6 +4106,10 @@ do
         end
         session.previousGem=gems
         session.previousSampleAt=now
+        if now-session.lastProfileSave>=90 then
+            session.lastProfileSave=now
+            saveProfile()
+        end
     end
     local function mapCamps(originPos,world,candidates,hasFilter,force)
         if not force and os.clock()-session.lastScan<3 then return session.top end
@@ -4149,6 +4190,9 @@ do
         state.infinityCurrentCampKey=nil
         return nil,nil
     end
+    function state.infinityExportProfile()
+        return saveProfile()
+    end
     function state.infinityMapNow()
         local _,_,hrp=getCharacterParts()
         if not hrp then return false end
@@ -4221,6 +4265,13 @@ do
             saveConfig()
             return true
         end
+        if state.giftBusy or state.giftEventPending
+            or state.spiritDropBusy or state.spiritDropRestorePending then
+            state.infinityStopRequested=true
+            state.infinityStatus="Desligamento aguardando concluir coleta/restauracao"
+            return false
+        end
+        state.infinityStopRequested=false
         state.infinityFarmEnabled=false
         state.infinityPhase="INATIVO"
         state.infinityStatus="Desligado pelo usuario"
@@ -4241,6 +4292,13 @@ do
     end
     function state.infinityStep(statusLabel)
         if not state.infinityFarmEnabled or not state.running then return end
+        if state.infinityStopRequested and not
+            (state.giftBusy or state.giftEventPending
+             or state.spiritDropBusy or state.spiritDropRestorePending) then
+            state.infinityStopRequested=false
+            state.infinityToggle(false)
+            return
+        end
         applyMode()
         if (tonumber(state.infinitySessionStart) or 0)<=0 then
             state.infinitySessionStart=os.clock()
@@ -7573,12 +7631,17 @@ do
         UDim2.new(1,-24,0,38),THEME.control,function()
             state.infinityMapNow()
         end)
-    createToggleRow(spotsPanel,"Teleporte instantaneo nos mobs",UDim2.fromOffset(12,344),
+    createPrimaryButton(spotsPanel,"SALVAR MAPA / RENDIMENTO",UDim2.fromOffset(12,337),
+        UDim2.new(1,-24,0,35),THEME.control,function()
+            local ok=state.infinityExportProfile()
+            if statusBadge then statusBadge.Text=ok and "[Infinity] Perfil salvo" or "[Infinity] Arquivo indisponivel" end
+        end)
+    createToggleRow(spotsPanel,"Teleporte instantaneo nos mobs",UDim2.fromOffset(12,380),
         UDim2.new(1,-24,0,32),state.infinityInstantTP,THEME.green,function(v)
             state.infinityInstantTP=v
             saveConfig()
         end)
-    local note=mkLbl(spotsPanel,UDim2.fromOffset(12,392),UDim2.new(1,-24,0,104),
+    local note=mkLbl(spotsPanel,UDim2.fromOffset(12,430),UDim2.new(1,-24,0,104),
         "O ranking usa mobs ativos, gemas por kill (quando disponivel) e medicao real.\nSomente mapas carregados sao medidos. Sem valores inventados.",THEME.muted,11,true)
     uiRefs.infinityRefresh=function()
         refreshPower()
