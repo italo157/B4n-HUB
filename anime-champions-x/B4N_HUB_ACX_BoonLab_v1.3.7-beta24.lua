@@ -2481,11 +2481,30 @@ function state.spiritUserClaimChestWithDrop(world,bossPosition,statusLabel)
         local sent,reason=pcall(function()remote:FireServer(id)end)
         spiritLog("OPEN_CHEST_SOLICITADO","sent="..tostring(sent)..
             " id="..tostring(id).." detail="..tostring(reason))
-        if sent and state.infinityFarmEnabled and state.infinitySpiritChestHold then
-            state.infinitySpiritChestHold.claimRequested=true
-            state.infinitySpiritChestHold.status="BAU SOLICITADO; RESTAURANDO COMBATE"
+        if sent and state.infinityFarmEnabled then
+            -- FireServer succeeded is not proof that the server awarded the
+            -- chest. Wait briefly for removal or a changed eligibility flag.
+            local confirmed=false
+            local confirmUntil=os.clock()+3
+            repeat
+                if not chest.Parent then confirmed=true break end
+                local eligible=isChestEligible(chest,state.openKeyChests)
+                if not eligible then confirmed=true break end
+                task.wait(0.15)
+            until os.clock()>=confirmUntil or not state.running
+            if not confirmed then
+                spiritLog("BAU_ABERTURA_NAO_CONFIRMADA","OpenChest enviado; aguardando resposta visual")
+                state.spiritDropStatus="Abertura nao confirmada; verificando o bau novamente"
+                return false
+            end
+            spiritLog("BAU_COLETA_CONFIRMADA","baú removido ou nao elegivel")
+            if state.infinitySpiritChestHold then
+                state.infinitySpiritChestHold.claimRequested=true
+                state.infinitySpiritChestHold.status="BAU CONFIRMADO; RESTAURANDO COMBATE"
+            end
+        elseif sent then
+            task.wait(0.35)
         end
-        if sent then task.wait(0.35) end
         return sent
     end,debug.traceback)
     local restored,restoreWhy
