@@ -347,6 +347,7 @@ local state = {
     infinityLastGems = nil, infinitySessionStart = 0, infinitySessionGems = 0, infinitySpiritKills = 0, infinityCurrentCampKey = nil,
     infinityGemWorld="Ant Invasion", infinityPendingSpiritChest=nil, infinitySpiritChestRetryAt=0,
     infinityTeamLog={}, giftRestorePending=false, giftNextRecoveryTryAt=0,
+    infinitySyncTeamOnTeleport=true, infinityPreEngageCount=0, infinityLastPreEngageAt=0,
     infinityNextSpiritProbeAt=0, infinitySpiritProbeStartedAt=0, infinityGemWorldResolved=nil,
 	spiritUserDropTeam = true, spiritDropBusy=false, spiritLastBossPosition=nil, spiritDropStatus="Aguardando Spirit User", spiritDropRestorePending=nil,
 	abilitySlots = { [1]=true,[2]=true,[3]=true,[4]=true,[5]=true,[6]=true,[7]=false,[8]=false,[9]=false,[10]=false },
@@ -431,7 +432,7 @@ local state = {
 -- Persistence & Auto-Execute on Teleport
 local CFG_FOLDER, CFG_PATH = "ACXStudio", "ACXStudio/config.json"
 local PERSIST_KEYS = {
-	"activeTab","infinityFarmEnabled","infinityInstantTP","infinityGemWorld","giftRestorePending","farmSubTab","raidsSubTab","configSubTab","uiScale","autoFarm","autoClick","autoAbilities","abilitySlots","smartCastEnabled","shieldBreakSlots","shieldBrokenSlots","smartBudgetCast","smartBudgetBasicHits","questPriority","prioritizeOverworldBoss","prioritizeGemCamps","hopForMiniBoss","spiritUserDropTeam","moveMode",
+	"activeTab","infinityFarmEnabled","infinityInstantTP","infinitySyncTeamOnTeleport","infinityGemWorld","giftRestorePending","farmSubTab","raidsSubTab","configSubTab","uiScale","autoFarm","autoClick","autoAbilities","abilitySlots","smartCastEnabled","shieldBreakSlots","shieldBrokenSlots","smartBudgetCast","smartBudgetBasicHits","questPriority","prioritizeOverworldBoss","prioritizeGemCamps","hopForMiniBoss","spiritUserDropTeam","moveMode",
 	"autoWorldTravel","autoRetreatOnStop","farmWorld","maxRange","tweenSpeed","abilityInterval","selectedEnemies",
 	"autoOpenChests","openKeyChests","autoGetQuests","fullAutoQuest","includeDailyQuests","includeWeeklyQuests","includeStageQuests",
 	"autoClaimFinishedQuests","autoNpcTravel","questMap","selectedQuestlines","autoBoss","bossWorld","autoRepairGate",
@@ -7929,10 +7930,15 @@ do
             state.infinityInstantTP=v
             saveConfig()
         end)
-    local note=mkLbl(spotsPanel,UDim2.fromOffset(12,430),UDim2.new(1,-24,0,104),
-        "Prioriza Ant Invasion; ignora Veil Vessel e Weeping Bud.\nGemas/min por spot sao correlacoes aproximadas.",THEME.muted,11,true)
+    createToggleRow(spotsPanel,"Antecipar ataque dos campeoes",UDim2.fromOffset(12,419),
+        UDim2.new(1,-24,0,32),state.infinitySyncTeamOnTeleport~=false,THEME.green,function(v)
+            state.infinitySyncTeamOnTeleport=v
+            saveConfig()
+        end)
+    local note=mkLbl(spotsPanel,UDim2.fromOffset(12,456),UDim2.new(1,-24,0,64),
+        "Prioriza Ant Invasion; ignora Veil Vessel e Weeping Bud.\nAntecipacao reduz a latencia do comando, sem mover campeoes manualmente.",THEME.muted,10,true)
     createDropdown({parent=spotsPanel,title="Mundo das gemas",
-        pos=UDim2.fromOffset(12,490),size=UDim2.new(1,-24,0,33),
+        pos=UDim2.fromOffset(12,526),size=UDim2.new(1,-24,0,33),
         multi=false,stateKey="infinityGemWorld",
         getItems=function()
             local list={{label="Ant Invasion (automatico)",value="Ant Invasion"}}
@@ -9224,6 +9230,17 @@ function state.mainStep()
 									state.clickedTarget = nil
 								end
 								if state.clickedTarget ~= target then
+                                    -- Send normal EngagePack focus before the player's instant
+                                    -- teleport; this starts the team's response earlier.
+                                    -- Champion positions remain owned by the game's systems.
+                                    if state.infinityFarmEnabled and state.infinityPhase=="GEMAS"
+                                        and state.infinitySyncTeamOnTeleport~=false
+                                        and state.moveMode=="Instant"
+                                        and os.clock()-(state.infinityLastPreEngageAt or 0)>=0.30 then
+                                        state.infinityLastPreEngageAt=os.clock()
+                                        state.infinityPreEngageCount=(state.infinityPreEngageCount or 0)+1
+                                        state._fn_engageEnemyModel(target,tH)
+                                    end
 									statusBadge.Text = string.format("  %sMoving: %s (%.1f)", isQ and "[Quest] " or "", target.Name, dist)
 									moveToCFrame(hrp, goalCF, false)
 									if dist <= state.engageRange or state.moveMode == "Instant" then
