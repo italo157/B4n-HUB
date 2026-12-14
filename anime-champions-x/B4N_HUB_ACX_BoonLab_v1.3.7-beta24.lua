@@ -677,7 +677,7 @@ end
 
 -- B4N HUB: reload THIS hub after teleport, never ACX Studio upstream.
 -- Queue prior to departure; persisted state is restored in the destination.
-local B4N_ONLINE_URL = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta23.lua"
+local B4N_ONLINE_URL = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta24.lua"
 local B4N_QUEUE_BODY = [[
 task.spawn(function()
     if not game:IsLoaded() then game.Loaded:Wait() end
@@ -703,7 +703,7 @@ task.spawn(function()
         warn("[B4N HUB] Recarga cancelada: hub foi fechado ou autoexecucao desligada.")
         return
     end
-    local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta23.lua"
+    local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta24.lua"
     -- Unique query prevents stale HTTP caches from reloading v0.9 after teleport.
     local fresh = url .. "?b4n=" .. tostring(os.time())
     local ok, body = pcall(function() return game:HttpGet(fresh) end)
@@ -4154,12 +4154,12 @@ function state._fn_getBestTarget(originPos, overrideKeywords, allowFallback)
 end
 
 
--- B4N INFINITY FARM beta23: gem blacklist including Amber Deposit.
+-- B4N INFINITY FARM beta24: Spirit chest hold prevents premature travel.
 -- Reuse the proven Spirit and Christmas collectors; do not implement competing workers.
 do
     local session={spots={},top={},lastScan=-100,lastSample=-100,lastProfileSave=-100,
         lastGemAt=0,previousGem=nil,previousSampleAt=nil,activeCamp=nil}
-    local PROFILE_FILE="B4N_InfinityFarm_Spots_beta23.json"
+    local PROFILE_FILE="B4N_InfinityFarm_Spots_beta24.json"
     local function saveProfile()
         if type(writefile)~="function" then return false end
         local profile={version=1,spots={}}
@@ -4205,7 +4205,7 @@ do
         while #rows>100 do table.remove(rows,1) end
         warn("[B4N Infinity Team] "..line)
         if type(writefile)=="function" then
-            pcall(writefile,"B4N_InfinityTeam_beta23.txt",table.concat(rows,"\n"))
+            pcall(writefile,"B4N_InfinityTeam_beta24.txt",table.concat(rows,"\n"))
         end
     end
     function state.infinityTeamSwitch(ids,context,maxAttempts)
@@ -4547,7 +4547,8 @@ do
             return true
         end
         if state.giftBusy or state.giftEventPending or state.giftRestorePending
-            or state.spiritDropBusy or state.spiritDropRestorePending then
+            or state.spiritDropBusy or state.spiritDropRestorePending
+            or state.infinitySpiritChestHold then
             state.infinityStopRequested=true
             state.infinityStatus="Desligamento aguardando concluir coleta/restauracao"
             return false
@@ -4575,7 +4576,8 @@ do
         if not state.infinityFarmEnabled or not state.running then return end
         if state.infinityStopRequested and not
             (state.giftBusy or state.giftEventPending or state.giftRestorePending
-             or state.spiritDropBusy or state.spiritDropRestorePending) then
+             or state.spiritDropBusy or state.spiritDropRestorePending
+             or state.infinitySpiritChestHold) then
             state.infinityStopRequested=false
             state.infinityToggle(false)
             return
@@ -4614,14 +4616,75 @@ do
             state.infinityStatus="Prioridade absoluta aos presentes; aguardando coleta"
             return
         end
-        -- Resume failed Spirit chest attempts before starting a new gem target.
+        -- After death, never change worlds to farm gems until the Spirit
+        -- chest has been requested with Drop and Combat has been restored.
+        local hold=state.infinitySpiritChestHold
+        if hold then
+            local combat=dualSelectIds("combat")
+            local restored=not state.spiritDropBusy and not state.spiritDropRestorePending
+                and combat and dualSame(dualCurrent(),combat)
+            if hold.claimRequested and restored then
+                state.infinitySpiritClaimedAt=os.clock()
+                state.infinityLastChestScan=os.clock()
+                state.infinityPendingSpiritChest=nil
+                state.infinitySpiritChestHold=nil
+                state.infinitySpiritCollectWorkerActive=false
+                teamLog("Spirit: bau solicitado com Drop, Combate restaurado; liberando Ant Invasion")
+            else
+                state.infinityPhase="COLETA SPIRIT"
+                local elapsed=math.floor(os.clock()-(hold.startedAt or os.clock()))
+                state.infinityStatus=tostring(hold.status or "AGUARDANDO BAU")..
+                    " | "..tostring(elapsed).."s | Curse City bloqueada para coleta"
+                state.currentTarget=nil
+                state.clickedTarget=nil
+                cancelActiveTween()
+                local home=hold.world or "city"
+                if not state.spiritDropBusy and not state.spiritDropRestorePending
+                    and resolveWorldName("Current")~=home then
+                    -- Only an actual gift event can preempt this location lock.
+                    state.infinityStatus="Retornando a "..tostring(home).." para finalizar o bau"
+                    ensureWorldTravel(home,statusLabel)
+                    return
+                end
+                if not hold.claimRequested and not state.infinitySpiritCollectWorkerActive
+                    and not state.spiritDropBusy and not state.spiritDropRestorePending
+                    and os.clock()>=(hold.retryAt or 0) then
+                    state.infinitySpiritCollectWorkerActive=true
+                    hold.status="VERIFICANDO BAU"
+                    local activeHold=hold
+                    task.spawn(function()
+                        local ok,completed=xpcall(function()
+                            return state.spiritUserClaimChestWithDrop(
+                                activeHold.world,activeHold.position,nil)
+                        end,debug.traceback)
+                        if state.infinitySpiritChestHold==activeHold then
+                            activeHold.attempts=(activeHold.attempts or 0)+1
+                            activeHold.retryAt=os.clock()+4
+                            if ok and completed then activeHold.claimRequested=true end
+                            if not activeHold.claimRequested then
+                                activeHold.status="BAU PENDENTE; AGUARDANDO NOVO SPAWN"
+                            elseif not completed then
+                                activeHold.status="BAU SOLICITADO; RESTAURANDO COMBATE"
+                            end
+                        end
+                        state.infinitySpiritCollectWorkerActive=false
+                        if not ok then teamLog("Spirit: erro no coletor: "..tostring(completed)) end
+                    end)
+                end
+                return
+            end
+        end
+        -- Recover an orphan chest from an older session if the death watcher
+        -- did not run. Ignore recently claimed chests to prevent double swap.
         local pending=state.infinityPendingSpiritChest
         if pending and os.clock()>=pending.expires then
             teamLog("Spirit: baú expirou antes de confirmar coleta")
             state.infinityPendingSpiritChest=nil
             pending=nil
         end
-        if not pending and (os.clock()-(state.infinityLastChestScan or -100))>12 then
+        if not pending and
+            (os.clock()-(state.infinitySpiritClaimedAt or -1000))>320
+            and (os.clock()-(state.infinityLastChestScan or -100))>12 then
             state.infinityLastChestScan=os.clock()
             for _,marker in ipairs(CollectionService:GetTagged("OverworldCampMarker")) do
                 if marker.Parent and marker:GetAttribute("CampId")=="spirit_user"
@@ -7557,7 +7620,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.7-BETA23  |  NO AMBER DEPOSIT", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.7-BETA24  |  SPIRIT CHEST HOLD", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -7978,7 +8041,7 @@ do
     local summaryPanel=createCard(root,UDim2.fromOffset(0,0),UDim2.new(0.5,-5,1,0),true)
     local spotsPanel=createCard(root,UDim2.new(0.5,5,0,0),UDim2.new(0.5,-5,1,0),true)
     local title=mkLbl(summaryPanel,UDim2.fromOffset(13,12),UDim2.new(1,-26,0,34),
-        "B4N  /  INFINITY FARM BETA23",THEME.accentSoft,17,false,Enum.Font.GothamBold)
+        "B4N  /  INFINITY FARM BETA24",THEME.accentSoft,17,false,Enum.Font.GothamBold)
     local subtitle=mkLbl(summaryPanel,UDim2.fromOffset(13,49),UDim2.new(1,-26,0,45),
         "Prioridade: Presentes > Spirit User > Gemas",THEME.muted,12,true)
     local power
@@ -9135,7 +9198,7 @@ function state.mainStep()
             while #state.infinityTrace>120 do table.remove(state.infinityTrace,1) end
             warn("[B4N Infinity] "..line)
             if type(writefile)=="function" then
-                pcall(writefile,"B4N_InfinityFarm_beta23.txt",table.concat(state.infinityTrace,"\n"))
+                pcall(writefile,"B4N_InfinityFarm_beta24.txt",table.concat(state.infinityTrace,"\n"))
             end
         end
     end
@@ -9173,7 +9236,9 @@ function state.mainStep()
     if gm=="overworld" and state.infinityFarmEnabled
         and (state.giftEventPending or state.giftBusy) then return end
     if gm=="overworld" and state.infinityFarmEnabled
-        and (state.infinityPhase=="RESTAURANDO" or state.infinityPhase=="VIAGEM" or state.infinityPhase=="MAPA") then return end
+        and (state.infinitySpiritChestHold or state.infinityPhase=="COLETA SPIRIT"
+            or state.infinityPhase=="RESTAURANDO" or state.infinityPhase=="VIAGEM"
+            or state.infinityPhase=="MAPA") then return end
 	if not state.running then return end
 	if state.restoreIdentity then state.restoreIdentity() end
 			if gm == "overworld" then
