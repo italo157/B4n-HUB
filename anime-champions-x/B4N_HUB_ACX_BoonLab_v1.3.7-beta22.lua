@@ -674,7 +674,7 @@ end
 
 -- B4N HUB: reload THIS hub after teleport, never ACX Studio upstream.
 -- Queue prior to departure; persisted state is restored in the destination.
-local B4N_ONLINE_URL = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta21.lua"
+local B4N_ONLINE_URL = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta22.lua"
 local B4N_QUEUE_BODY = [[
 task.spawn(function()
     if not game:IsLoaded() then game.Loaded:Wait() end
@@ -700,7 +700,7 @@ task.spawn(function()
         warn("[B4N HUB] Recarga cancelada: hub foi fechado ou autoexecucao desligada.")
         return
     end
-    local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta21.lua"
+    local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta22.lua"
     -- Unique query prevents stale HTTP caches from reloading v0.9 after teleport.
     local fresh = url .. "?b4n=" .. tostring(os.time())
     local ok, body = pcall(function() return game:HttpGet(fresh) end)
@@ -4051,9 +4051,13 @@ function state._fn_getBestTarget(originPos, overrideKeywords, allowFallback)
 		end
 	end
 	if useQ and bQM then return bQM, bQD, true, nil end
-	if state.infinityFarmEnabled and not overrideKeywords and state.infinityPickGemTarget then
-        local best,bestD=state.infinityPickGemTarget(originPos,wn,candidates,hasEnemyFilter)
+	if state.infinityFarmEnabled and not overrideKeywords and state.infinityPickGemTarget
+        and state.infinityPhase=="GEMAS" then
+        local best,bestD=state.infinityPickGemTarget(originPos,wn,candidates,false)
         if best then return best,bestD,false,nil end
+        -- An empty profitable-camp list must never send the player to
+        -- Veil Vessel, Weeping Bud, Spirit User or any unrelated boss.
+        return nil,math.huge,false,nil
     end
 	if state.prioritizeGemCamps and not overrideKeywords then
 		local gemM, gemD = state.getHighestGemCampTarget(originPos, wn, candidates, hasEnemyFilter)
@@ -4075,7 +4079,7 @@ function state._fn_getBestTarget(originPos, overrideKeywords, allowFallback)
 end
 
 
--- B4N INFINITY FARM beta21: recovery, world routing and active gem scanning.
+-- B4N INFINITY FARM beta22: Ant Invasion gem targeting and boss schedule.
 -- Reuse the proven Spirit and Christmas collectors; do not implement competing workers.
 do
     local session={spots={},top={},lastScan=-100,lastSample=-100,lastProfileSave=-100,
@@ -4126,7 +4130,7 @@ do
         while #rows>100 do table.remove(rows,1) end
         warn("[B4N Infinity Team] "..line)
         if type(writefile)=="function" then
-            pcall(writefile,"B4N_InfinityTeam_beta21.txt",table.concat(rows,"\n"))
+            pcall(writefile,"B4N_InfinityTeam_beta22.txt",table.concat(rows,"\n"))
         end
     end
     function state.infinityTeamSwitch(ids,context,maxAttempts)
@@ -4412,6 +4416,8 @@ do
             "Sem acampamentos ativos mapeados neste mundo.\nUse MAPEAR SPOTS apos carregar o mapa."
     end
     local function applyMode()
+        -- Migrate the Beta21 default Curse City to Ant Invasion.
+        if state.infinityGemWorld=="city" then state.infinityGemWorld="Ant Invasion" end
         state.autoFarm=true
         state.autoRaid=false
         state.autoStage=false
@@ -4582,13 +4588,14 @@ do
             if os.clock()-state.infinitySpiritProbeStartedAt>=10 then
                 state.infinityNextSpiritProbeAt=now+45
                 state.infinitySpiritProbeStartedAt=0
-                if respawn and now>=respawn then state.spiritUserRespawnAt=now+45 end
+                if not respawn or now>=respawn then state.spiritUserRespawnAt=now+45 end
                 targetWorld=antWorld
             end
         elseif currentWorld~="city" then
             state.infinitySpiritProbeStartedAt=0
         end
         if targetWorld==nil then
+            state.farmWorld="Current"
             state.infinityPhase="MAPA"
             state.infinityStatus="Ant Invasion nao identificado: escolha o mundo no menu"
             return
@@ -7456,7 +7463,7 @@ local minBtn = mkTrafficDot(34, THEME.amber, "-")
 local glassBtn = mkTrafficDot(54, THEME.green, "+")
 
 mkLbl(header, UDim2.fromOffset(80, 2), UDim2.fromOffset(258, 28), "B4N HUB  /  ANIME CHAMPIONS X", THEME.text, 14, false, Enum.Font.GothamBold)
-mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.7-BETA21  |  INFINITY FARM FIX", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(80, 27), UDim2.fromOffset(260, 15), "V1.3.7-BETA22  |  ANT INVASION GEM FARM", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 
 local statusPill = Instance.new("Frame", header)
 statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(0, 356, 0, 12), UDim2.new(1, -454, 0, 25), THEME.control, 0.16, 0
@@ -7877,7 +7884,7 @@ do
     local summaryPanel=createCard(root,UDim2.fromOffset(0,0),UDim2.new(0.5,-5,1,0),true)
     local spotsPanel=createCard(root,UDim2.new(0.5,5,0,0),UDim2.new(0.5,-5,1,0),true)
     local title=mkLbl(summaryPanel,UDim2.fromOffset(13,12),UDim2.new(1,-26,0,34),
-        "B4N  /  INFINITY FARM BETA21",THEME.accentSoft,17,false,Enum.Font.GothamBold)
+        "B4N  /  INFINITY FARM BETA22",THEME.accentSoft,17,false,Enum.Font.GothamBold)
     local subtitle=mkLbl(summaryPanel,UDim2.fromOffset(13,49),UDim2.new(1,-26,0,45),
         "Prioridade: Presentes > Spirit User > Gemas",THEME.muted,12,true)
     local power
@@ -7918,14 +7925,20 @@ do
             saveConfig()
         end)
     local note=mkLbl(spotsPanel,UDim2.fromOffset(12,430),UDim2.new(1,-24,0,104),
-        "O ranking usa mobs ativos, gemas por kill (quando disponivel) e medicao real.\nSomente mapas carregados sao medidos. Sem valores inventados.",THEME.muted,11,true)
+        "Prioriza Ant Invasion; ignora Veil Vessel e Weeping Bud.\nGemas/min por spot sao correlacoes aproximadas.",THEME.muted,11,true)
     createDropdown({parent=spotsPanel,title="Mundo das gemas",
         pos=UDim2.fromOffset(12,490),size=UDim2.new(1,-24,0,33),
         multi=false,stateKey="infinityGemWorld",
-        getItems=state._fn_getWorldChoices,
-        getDisplayText=function() return tostring(state.infinityGemWorld or "city") end,
+        getItems=function()
+            local list={{label="Ant Invasion (automatico)",value="Ant Invasion"}}
+            for _,v in ipairs(state._fn_getWorldChoices()) do table.insert(list,v) end
+            return list
+        end,
+        getDisplayText=function() return tostring(state.infinityGemWorld or "Ant Invasion") end,
         onToggle=function(v)
             state.infinityGemWorld=v
+            state.infinityGemWorldResolved=nil
+            state.infinityLastGemWorldResolve=-100
             state.currentTarget=nil
             state.clickedTarget=nil
             saveConfig()
@@ -9023,7 +9036,7 @@ function state.mainStep()
             while #state.infinityTrace>120 do table.remove(state.infinityTrace,1) end
             warn("[B4N Infinity] "..line)
             if type(writefile)=="function" then
-                pcall(writefile,"B4N_InfinityFarm_beta21.txt",table.concat(state.infinityTrace,"\n"))
+                pcall(writefile,"B4N_InfinityFarm_beta22.txt",table.concat(state.infinityTrace,"\n"))
             end
         end
     end
@@ -9137,7 +9150,7 @@ function state.mainStep()
 								state.huntingMiniBossWorld = nil
 								state.lastMiniBossTarget = nil
 							end
-							if (not bossWorld) and state.prioritizeOverworldBoss and state.autoWorldTravel and wn ~= "city" and (not state.spiritUserRespawnAt or os.time() >= state.spiritUserRespawnAt) and (os.clock() - (state.lastSpiritCheckAt or 0)) >= 15 then
+							if (not state.infinityFarmEnabled) and (not bossWorld) and state.prioritizeOverworldBoss and state.autoWorldTravel and wn ~= "city" and (not state.spiritUserRespawnAt or os.time() >= state.spiritUserRespawnAt) and (os.clock() - (state.lastSpiritCheckAt or 0)) >= 15 then
 								state.lastSpiritCheckAt = os.clock()
 								statusBadge.Text = "  Checking Spirit User in Curse City..."
 								ensureWorldTravel("city", statusBadge)
