@@ -673,7 +673,7 @@ end
 
 -- B4N HUB: reload THIS hub after teleport, never ACX Studio upstream.
 -- Queue prior to departure; persisted state is restored in the destination.
-local B4N_ONLINE_URL = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta20.lua"
+local B4N_ONLINE_URL = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta21.lua"
 local B4N_QUEUE_BODY = [[
 task.spawn(function()
     if not game:IsLoaded() then game.Loaded:Wait() end
@@ -699,7 +699,7 @@ task.spawn(function()
         warn("[B4N HUB] Recarga cancelada: hub foi fechado ou autoexecucao desligada.")
         return
     end
-    local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta20.lua"
+    local url = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/carregar-BoonLab-v1.3.7-beta21.lua"
     -- Unique query prevents stale HTTP caches from reloading v0.9 after teleport.
     local fresh = url .. "?b4n=" .. tostring(os.time())
     local ok, body = pcall(function() return game:HttpGet(fresh) end)
@@ -3186,6 +3186,7 @@ function state.giftDoCycle(statusLabel)
             state.giftEventPending=false
             state.giftBusyUntilUnix=0
             state.giftLastResult="Presentes finalizados: Combate restaurado, Infinity liberado"
+            state.infinityGiftSweepCollected=false
             saveConfig()
         end
         return true
@@ -3198,6 +3199,14 @@ function state.giftDoCycle(statusLabel)
     if type(worlds)~="table" or next(worlds)==nil then
         local nextWorld,index,total=state.giftNextSweepWorld()
         if not nextWorld then
+            if state.infinityFarmEnabled and state.infinityGiftSweepCollected
+                and type(state.giftCombatSnapshot)=="table"
+                and #state.giftCombatSnapshot>0 then
+                state.giftBusy=false
+                state.giftRestorePending=true
+                state.giftLastResult="Ultimo presente coletado; restaurando Combate"
+                return true
+            end
             -- Before spawn time: wait. After sweeping all released worlds:
             -- keep the priority through the remainder of the event window.
             state.giftLastResult="Natal: varredura concluida ou aguardando evento"
@@ -3246,6 +3255,7 @@ function state.giftDoCycle(statusLabel)
     local broken=state.claimChristmasGiftsInOverworld(statusLabel,worlds)
     local remaining=state.giftGetWorlds and state.giftGetWorlds() or {}
     if fromSweep then
+        if broken>0 then state.infinityGiftSweepCollected=true end
         state.giftBusy=false
         state.giftLastResult="Varredura: "..tostring(broken)..
             " presentes quebrados neste mundo; seguindo para proximo"
@@ -3292,6 +3302,7 @@ function state.giftDoCycle(statusLabel)
     state.giftHandledTickUnix=state.giftActiveTickUnix
     state.giftEventPending=false
     state.giftBusyUntilUnix=0
+    state.infinityGiftSweepCollected=false
     saveConfig()
     return true
 end
@@ -4349,7 +4360,7 @@ do
             saveConfig()
             return true
         end
-        if state.giftBusy or state.giftEventPending
+        if state.giftBusy or state.giftEventPending or state.giftRestorePending
             or state.spiritDropBusy or state.spiritDropRestorePending then
             state.infinityStopRequested=true
             state.infinityStatus="Desligamento aguardando concluir coleta/restauracao"
@@ -4377,7 +4388,7 @@ do
     function state.infinityStep(statusLabel)
         if not state.infinityFarmEnabled or not state.running then return end
         if state.infinityStopRequested and not
-            (state.giftBusy or state.giftEventPending
+            (state.giftBusy or state.giftEventPending or state.giftRestorePending
              or state.spiritDropBusy or state.spiritDropRestorePending) then
             state.infinityStopRequested=false
             state.infinityToggle(false)
@@ -8889,7 +8900,7 @@ function state.mainStep()
             while #state.infinityTrace>120 do table.remove(state.infinityTrace,1) end
             warn("[B4N Infinity] "..line)
             if type(writefile)=="function" then
-                pcall(writefile,"B4N_InfinityFarm_beta20.txt",table.concat(state.infinityTrace,"\n"))
+                pcall(writefile,"B4N_InfinityFarm_beta21.txt",table.concat(state.infinityTrace,"\n"))
             end
         end
     end
