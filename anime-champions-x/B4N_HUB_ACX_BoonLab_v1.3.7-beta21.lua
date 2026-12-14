@@ -4104,6 +4104,41 @@ do
             end
         end
     end
+    -- Team changes may be throttled/delayed by the game. A rejected or
+    -- unconfirmed switch must never freeze the event scheduler permanently.
+    local function teamLog(text)
+        local line=os.date("%H:%M:%S").." | "..tostring(text)
+        local rows=state.infinityTeamLog
+        if type(rows)~="table" then rows={} state.infinityTeamLog=rows end
+        table.insert(rows,line)
+        while #rows>100 do table.remove(rows,1) end
+        warn("[B4N Infinity Team] "..line)
+        if type(writefile)=="function" then
+            pcall(writefile,"B4N_InfinityTeam_beta21.txt",table.concat(rows,"\n"))
+        end
+    end
+    function state.infinityTeamSwitch(ids,context,maxAttempts)
+        if type(ids)~="table" or #ids==0 then return false,"Equipe nao configurada" end
+        if dualSame(dualCurrent(),ids) then return true end
+        local tries=math.clamp(tonumber(maxAttempts) or 2,1,4)
+        local lastWhy="Time nao confirmado"
+        for attempt=1,tries do
+            if not state.running then return false,"HUB encerrado" end
+            if attempt>1 then task.wait(math.min(8,2+2*attempt)) end
+            if dualSame(dualCurrent(),ids) then
+                teamLog(tostring(context).." time confirmado apos atraso")
+                return true
+            end
+            local ok,reason=dualSwitch(ids)
+            if ok and dualSame(dualCurrent(),ids) then
+                teamLog(tostring(context).." OK tentativa "..attempt)
+                return true
+            end
+            lastWhy=tostring(reason or "confirmacao pendente")
+            teamLog(tostring(context).." tentativa "..attempt.."/"..tries.." falhou: "..lastWhy)
+        end
+        return false,lastWhy
+    end
     local FLAGS={"autoFarm","autoRaid","autoStage","autoTower","autoBoss","fullAutoQuest",
         "autoChristmasGifts","prioritizeOverworldBoss","prioritizeGemCamps",
         "autoWorldTravel","hopForMiniBoss","autoOpenChests","moveMode","farmWorld"}
@@ -4366,7 +4401,11 @@ do
             return
         end
         if state.autoChristmasGifts and state.giftDetectDue then state.giftDetectDue() end
-        if state.giftEventPending or state.giftBusy then
+        if type(state.giftCombatSnapshot)=="table" and #state.giftCombatSnapshot>0
+            and tostring(state.giftLastResult):lower():find("combate nao restaurado",1,true) then
+            state.giftRestorePending=true
+        end
+        if state.giftEventPending or state.giftBusy or state.giftRestorePending then
             if state.infinityPhase~="PRESENTES" then
                 cancelActiveTween()
                 retreatUnits() -- stop old combat when a gift window preempts gems/Spirit
@@ -4378,8 +4417,61 @@ do
             state.infinityStatus="Prioridade absoluta aos presentes; aguardando coleta"
             return
         end
+        -- Resume failed Spirit chest attempts before starting a new gem target.
+        local pending=state.infinityPendingSpiritChest
+        if pending and os.clock()>=pending.expires then
+            teamLog("Spirit: baú expirou antes de confirmar coleta")
+            state.infinityPendingSpiritChest=nil
+            pending=nil
+        end
+        if not pending and (os.clock()-(state.infinityLastChestScan or -100))>12 then
+            state.infinityLastChestScan=os.clock()
+            for _,marker in ipairs(CollectionService:GetTagged("OverworldCampMarker")) do
+                if marker.Parent and marker:GetAttribute("CampId")=="spirit_user"
+                    and marker:GetAttribute("CampStanding")~=true then
+                    local pos=findInstancePosition(marker)
+                    if pos then
+                        for _,chest in ipairs(CollectionService:GetTagged("Chest")) do
+                            if chest.Parent then
+                                local eligible=isChestEligible(chest,state.openKeyChests)
+                                local chestPos=eligible and findInstancePosition(chest)
+                                if chestPos and (chestPos-pos).Magnitude<=100 then
+                                    pending={world=worldOf(marker),position=pos,expires=os.clock()+105}
+                                    state.infinityPendingSpiritChest=pending
+                                    teamLog("Spirit: baú não coletado detectado; recuperação agendada")
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+                if pending then break end
+            end
+        end
+        if pending then
+            state.infinityPhase="COLETA SPIRIT"
+            state.infinityStatus="Tentando coletar baú pendente usando time de Drop"
+            if os.clock()>=(tonumber(state.infinitySpiritChestRetryAt) or 0)
+                and not state.spiritDropBusy then
+                state.infinitySpiritChestRetryAt=os.clock()+24
+                task.spawn(function()
+                    local success=state.spiritUserClaimChestWithDrop(pending.world,pending.position,nil)
+                    if success then state.infinityPendingSpiritChest=nil end
+                end)
+            end
+            return
+        end
         state.updateSpiritUserRespawnFromMarkers()
         local bossWorld=state._fn_getLiveBossCampWorld()
+        local currentWorld=resolveWorldName("Current")
+        local targetWorld=bossWorld or state.infinityGemWorld or "city"
+        if targetWorld~="All" and targetWorld~="Current"
+            and currentWorld~=targetWorld then
+            state.infinityPhase="VIAGEM"
+            state.infinityStatus="Indo de "..tostring(currentWorld).." para "..tostring(targetWorld)
+            ensureWorldTravel(targetWorld,statusLabel)
+            return
+        end
         if bossWorld then
             state.infinityPhase="SPIRIT USER"
             state.infinityStatus="Boss detectado em "..tostring(bossWorld).."; usando Combate"
