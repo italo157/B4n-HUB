@@ -3838,7 +3838,7 @@ end
 function state.updateSpiritUserRespawnFromMarkers()
 	for _, m in ipairs(CollectionService:GetTagged("OverworldCampMarker")) do
 		local campId = m:GetAttribute("CampId")
-		if campId == "spirit_user" or m:GetAttribute("BossRespawnAt") ~= nil then
+		if campId == "spirit_user" or (not state.infinityFarmEnabled and m:GetAttribute("BossRespawnAt") ~= nil) then
 			if m:GetAttribute("CampStanding") == true then
 				state.spiritUserRespawnAt = nil
 			else
@@ -3853,7 +3853,7 @@ function state._fn_getLiveBossCampWorld()
 	local maps = workspace:FindFirstChild("Maps")
 	for _, m in ipairs(CollectionService:GetTagged("OverworldCampMarker")) do
 		local campId = m:GetAttribute("CampId")
-		local isBossCamp = (campId == "spirit_user") or (m:GetAttribute("BossRespawnAt") ~= nil)
+		local isBossCamp = (campId == "spirit_user") or (not state.infinityFarmEnabled and m:GetAttribute("BossRespawnAt") ~= nil)
 		if isBossCamp and m:GetAttribute("CampStanding") == true then
 			if maps then
 				for _, wFolder in ipairs(maps:GetChildren()) do
@@ -3870,7 +3870,7 @@ function state._fn_findLiveOverworldCampBoss(wn, candidates)
 	local list = candidates or state._fn_collectEnemyModels()
 	for _, m in ipairs(CollectionService:GetTagged("OverworldCampMarker")) do
 		local campId = m:GetAttribute("CampId")
-		local isBossCamp = (campId == "spirit_user") or (m:GetAttribute("BossRespawnAt") ~= nil)
+		local isBossCamp = (campId == "spirit_user") or (not state.infinityFarmEnabled and m:GetAttribute("BossRespawnAt") ~= nil)
 		if isBossCamp and m:GetAttribute("CampStanding") == true and (wn == "All" or isModelInWorld(m, wn)) then
 			local mPos = findInstancePosition(m)
 			if mPos then
@@ -4242,6 +4242,11 @@ do
     function state.infinityStep(statusLabel)
         if not state.infinityFarmEnabled or not state.running then return end
         applyMode()
+        if (tonumber(state.infinitySessionStart) or 0)<=0 then
+            state.infinitySessionStart=os.clock()
+            state.infinityPhase="GEMAS"
+            state.infinityStatus="Sessao retomada; monitorando mundos e eventos"
+        end
         if (workspace:GetAttribute("GamemodeId") or "overworld")~="overworld" then
             state.infinityPhase="AGUARDANDO"
             state.infinityStatus="Fora do mundo aberto; nenhuma viagem automatica"
@@ -4257,6 +4262,7 @@ do
         if state.giftEventPending or state.giftBusy then
             if state.infinityPhase~="PRESENTES" then
                 cancelActiveTween()
+                retreatUnits() -- stop old combat when a gift window preempts gems/Spirit
                 state.currentTarget=nil
                 state.clickedTarget=nil
                 session.activeCamp=nil
