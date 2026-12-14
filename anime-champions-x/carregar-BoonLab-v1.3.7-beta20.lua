@@ -1,6 +1,6 @@
 -- B4N HUB ACX v1.3.7-beta20 | INFINITY FARM
 -- Versao separada, codigo fixado em commit; nao substitui a Beta 19.
-local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/7da6900c26a28a1bc1064358ec374c71fa81ac70/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta20.lua?b4n=137b20"
+local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/dba1827ab03da5542c610e0f3f830af6fec05485/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta20.lua?b4n=137b20"
 local function fail(step,reason)
     local message="[B4N beta20] "..tostring(step)..": "..tostring(reason)
     warn(message)
@@ -19,6 +19,8 @@ local markers={
     "state.infinityPickGemTarget",
     "state.infinityToggle",
     "state.infinityStep",
+    "B4N_InfinityFarm_Spots_beta20.json",
+    "state.infinityExportProfile",
     "createTab(\"Infinity\",1)",
     "B4N Raid Cooldown",
     "state.spiritUserClaimChestWithDrop",
