@@ -9085,7 +9085,7 @@ function state.mainStep()
     if gm=="overworld" and state.infinityFarmEnabled
         and (state.giftEventPending or state.giftBusy) then return end
     if gm=="overworld" and state.infinityFarmEnabled
-        and (state.infinityPhase=="RESTAURANDO" or state.infinityPhase=="VIAGEM") then return end
+        and (state.infinityPhase=="RESTAURANDO" or state.infinityPhase=="VIAGEM" or state.infinityPhase=="MAPA") then return end
 	if not state.running then return end
 	if state.restoreIdentity then state.restoreIdentity() end
 			if gm == "overworld" then
