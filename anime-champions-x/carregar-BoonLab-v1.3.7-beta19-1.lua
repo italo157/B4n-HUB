@@ -1,7 +1,7 @@
 -- B4N HUB ACX v1.3.7-beta19.1 | Boss Curse King primeiro; retry beta19 preservado.
 -- Derrota: Repetir dentro da Raid. Sem tentativas: esperar recarga no local.
--- Logs de cooldown: B4N_RaidCooldown_beta19.txt
-local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/8f9d07e2fad69d272b9fe0582388ee48181fb2b1/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta19-1.lua?b4n=137b191"
+-- Logs de cooldown: B4N_RaidCooldown_beta19_1.txt
+local srcUrl="https://raw.githubusercontent.com/italo157/B4n-HUB/995ba4728d79255e543277bdac74210684952732/anime-champions-x/B4N_HUB_ACX_BoonLab_v1.3.7-beta19-1.lua?b4n=137b191"
 local function fail(step,why)
     local msg="[B4N beta19.1] "..tostring(step)..": "..tostring(why)
     warn(msg)
@@ -23,6 +23,7 @@ local markers={
     "OPPORTUNISTIC beta12 path",
     "function state.spiritWatchStep()",
     "CURSE_BOSS_FOCUS_BETA19_1",
+    "state._b4nCurseBossLastClickAt",
     "local focusInterval=(state._b4nCurseBossLock==model) and 0.8 or 1.5",
     "B4N_HolidayRaid_beta19_1.txt",
 }
