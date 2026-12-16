@@ -4051,7 +4051,16 @@ function state._fn_engageEnemyModel(model, targetHRP)
 			end
 		end
 	end
-	if (not engagedByEcs) and state.autoClick and targetHRP then state._fn_leftClickEnemy(targetHRP) end
+    -- EngagePack can focus a PACK containing multiple mobs. In Curse City,
+    -- reinforce the specific boss via ordinary target click as well.
+    if state._b4nCurseBossLock==model and state.autoClick and targetHRP then
+        if os.clock()-(state._b4nCurseBossLastClickAt or -100)>=1.25 then
+            state._b4nCurseBossLastClickAt=os.clock()
+            state._fn_leftClickEnemy(targetHRP)
+        end
+    elseif (not engagedByEcs) and state.autoClick and targetHRP then
+        state._fn_leftClickEnemy(targetHRP)
+    end
 end
 
 function state.getTargetShieldState()
