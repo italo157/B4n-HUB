@@ -6034,17 +6034,29 @@ local function stepAutoRaidAndStage(statusLabel)
         state.raidQueuePendingAt=nil
         state.raidQueuePendingBase=nil
         if state.giftDetectDue then state.giftDetectDue() end
-        if state.holidayChestBusy then return end
-        if state.dualTeamRaid then
+        -- Curse King present: chest/guard workers cannot delay this boss.
+        -- As soon as he dies these keep their original beta19 flow.
+        local curseBossLive=false
+        if state.raidAutoEngage then
+            local liveHostiles=scanEcsUnits()
+            for model in pairs(liveHostiles) do
+                if model and model.Parent and model.Name:lower()=="curse_king"
+                    and isEnemyAlive(model) then curseBossLive=true break end
+            end
+        end
+        if state.holidayChestBusy and not curseBossLive then return end
+        if not curseBossLive and state.dualTeamRaid then
             if dualRaidChestStep(statusLabel) then return end
-        elseif b4nRaidFinishedConfirmed()
+        elseif not curseBossLive and b4nRaidFinishedConfirmed()
             and (state.autoOpenChests or state.autoOpenChest)
             and (os.clock()-state.lastChestCheck)>=1.5 then
             state.lastChestCheck=os.clock()
             openEligibleChests("All",state.openKeyChests,statusLabel)
         end
-        if state._b4nHolidayPauseAfterGuards and state._b4nHolidayPauseAfterGuards(statusLabel) then return end
-        if state._b4nHolidayChestStep and state._b4nHolidayChestStep(statusLabel) then return end
+        if not curseBossLive then
+            if state._b4nHolidayPauseAfterGuards and state._b4nHolidayPauseAfterGuards(statusLabel) then return end
+            if state._b4nHolidayChestStep and state._b4nHolidayChestStep(statusLabel) then return end
+        end
 		local raidVote = (state.afterMatchVote == "next") and "next" or "retry"
 		if handleRaidIntermission(statusLabel) then return end
         if state.giftShouldLeaveRaid and state.giftShouldLeaveRaid() then raidVote="lobby" end
