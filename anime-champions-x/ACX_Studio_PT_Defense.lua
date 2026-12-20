@@ -4606,9 +4606,9 @@ local function closeActiveDropdown() if activePopup then activePopup:Destroy() a
 
 local function createCard(parent, pos, size, scrollable)
 	local c = Instance.new("ScrollingFrame")
-	c.Position, c.Size, c.BackgroundColor3, c.BackgroundTransparency, c.BorderSizePixel, c.Parent = pos, size, THEME.card, 0.30, 0, parent
+	c.Position, c.Size, c.BackgroundColor3, c.BackgroundTransparency, c.BorderSizePixel, c.Parent = pos, size, THEME.card, 0.05, 0, parent
 	c.ScrollBarThickness = 3 c.AutomaticCanvasSize = Enum.AutomaticSize.Y c.CanvasSize = UDim2.fromOffset(0,0)
-	addCorner(c, 10) addStroke(c, THEME.border, 0.88)
+	addCorner(c, 12) addStroke(c, THEME.border, 0.72)
 	return c
 end
 
@@ -4954,14 +4954,37 @@ do
     heroGrad.Color = ColorSequence.new(Color3.fromRGB(10,55,91),
         Color3.fromRGB(8,25,55))
     heroGrad.Rotation = 0
+    hero.ClipsDescendants = true
+    local heroArt = Instance.new("ImageLabel", hero)
+    heroArt.Name = "ArteDefesa"
+    heroArt.Position = UDim2.new(1,-355,0,-22)
+    heroArt.Size = UDim2.fromOffset(350,175)
+    heroArt.BackgroundTransparency = 1
+    heroArt.ImageTransparency = 0.03
+    heroArt.ScaleType = Enum.ScaleType.Fit
+    heroArt.ZIndex = 2
+    task.spawn(function()
+        if type(getcustomasset) ~= "function" or type(writefile) ~= "function" then return end
+        local path = "B4N_ACX_Studio_PT/b4n_defense_hero.png"
+        if type(isfile) ~= "function" or not isfile(path) then
+            if type(makefolder) == "function" then pcall(makefolder, "B4N_ACX_Studio_PT") end
+            local ok, bytes = pcall(function()
+                return game:HttpGet("https://raw.githubusercontent.com/italo157/B4n-HUB/58801af9106210681c68b541be521dbee3e69f69/anime-champions-x/assets/b4n_defense_hero.png")
+            end)
+            if not ok or type(bytes) ~= "string" or #bytes < 10000 then return end
+            if not pcall(writefile, path, bytes) then return end
+        end
+        local ok, asset = pcall(getcustomasset, path)
+        if ok and type(asset) == "string" and heroArt.Parent then heroArt.Image = asset end
+    end)
     local emblem = mkLbl(hero, UDim2.fromOffset(19,14), UDim2.fromOffset(64,68),
         "⬡", THEME.accentSoft, 56, false, Enum.Font.GothamBold,
         Enum.TextXAlignment.Center)
     emblem.TextStrokeColor3 = THEME.accent
     emblem.TextStrokeTransparency = 0.45
-    mkLbl(hero, UDim2.fromOffset(92,14), UDim2.new(1,-110,0,42),
+    mkLbl(hero, UDim2.fromOffset(92,14), UDim2.fromOffset(380,42),
         "DEFESA", THEME.accentSoft, 31, false, Enum.Font.GothamBold)
-    mkLbl(hero, UDim2.fromOffset(94,57), UDim2.new(1,-110,0,23),
+    mkLbl(hero, UDim2.fromOffset(94,57), UDim2.fromOffset(390,23),
         "Automação completa do modo Defesa", THEME.text, 13)
 
     local autoPanel = panel(pages.Defense, UDim2.fromOffset(0,109),
