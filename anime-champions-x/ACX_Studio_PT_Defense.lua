@@ -4898,7 +4898,7 @@ do
         "Prioridade durante a Defesa:\n1. Baús de gemas vivos no mapa\n2. Outros inimigos\n3. Próxima onda e repetir partida",
         THEME.text, 13, true, Enum.Font.GothamSemibold)
     mkLbl(left, UDim2.fromOffset(12,261), UDim2.new(1,-24,0,70),
-        "A escolha das cartas de melhoria continua manual, como no ACX Studio.",
+        "As cartas da Defesa são escolhidas automaticamente assim que aparecem.",
         THEME.muted, 11, true)
     mkLbl(right, UDim2.fromOffset(12,12), UDim2.new(1,-24,0,32),
         "ATIVIDADE EM TEMPO REAL", THEME.accentSoft, 15, false, Enum.Font.GothamBold)
@@ -5939,7 +5939,7 @@ do
         local key = tostring(selected.gui) .. ":" .. tostring(selected.button)
             .. ":" .. selected.label
         if state.lastDefenseCardUiKey == key
-            and (os.clock() - (state.lastDefenseCardUiAt or 0)) < 3 then
+            and (os.clock() - (state.lastDefenseCardUiAt or 0)) < 0.9 then
             return true
         end
         local btn = selected.button
