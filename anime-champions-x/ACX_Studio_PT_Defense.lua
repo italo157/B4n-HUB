@@ -4757,9 +4757,64 @@ local function createDropdown(opts)
 	return { refresh = updateText }
 end
 
-local pages, tabButtons, tabStrokes, iconButtons, tabIconLabels = {}, {}, {}, {}, {}
+local pages, tabButtons, tabStrokes, iconButtons, tabIconLabels, railIconColors = {}, {}, {}, {}, {}, {}
 local TAB_ICONS = { Inicio="⌂", Farm="⚔", Quests="☷", World="◎", Rewards="✦",
     Summon="◇", Units="♟", Raids="⚔", Defense="⬡", Config="⚙" }
+-- Ícones vetoriais: linhas e contornos desenhados no próprio Roblox.
+local function drawNeonIcon(parent, key, pos, initialColor)
+    local root = Instance.new("Frame", parent)
+    root.Size, root.Position = UDim2.fromOffset(28,28), pos
+    root.BackgroundTransparency = 1
+    local parts = {}
+    local function line(x,y,w,h,rotation)
+        local p = Instance.new("Frame", root)
+        p.Position, p.Size = UDim2.fromOffset(x,y), UDim2.fromOffset(w,h)
+        p.BackgroundColor3, p.BorderSizePixel, p.Rotation = initialColor, 0, rotation or 0
+        addCorner(p, 2)
+        table.insert(parts,p)
+    end
+    local function outline(x,y,w,h,r,rotation)
+        local p = Instance.new("Frame", root)
+        p.Position, p.Size = UDim2.fromOffset(x,y), UDim2.fromOffset(w,h)
+        p.BackgroundTransparency, p.BorderSizePixel, p.Rotation = 1, 0, rotation or 0
+        addCorner(p,r or 3)
+        local stroke = addStroke(p,initialColor,0)
+        stroke.Thickness = 2
+        table.insert(parts,stroke)
+    end
+    if key == "Inicio" then
+        line(3,7,15,2,-38) line(12,7,15,2,38)
+        outline(5,12,18,13,2) outline(12,18,5,7,1)
+    elseif key == "Farm" or key == "Raids" then
+        line(4,13,21,3,45) line(4,13,21,3,-45)
+        line(2,21,8,2,45) line(18,21,8,2,-45)
+    elseif key == "Quests" then
+        outline(5,4,18,21,3) line(9,10,10,2) line(9,15,10,2) line(9,20,7,2)
+    elseif key == "World" then
+        outline(3,3,22,22,99) line(4,13,20,2)
+        outline(9,3,10,22,99)
+    elseif key == "Rewards" then
+        outline(3,11,22,14,2) line(2,9,24,3)
+        line(13,10,2,15) outline(6,4,8,6,99) outline(14,4,8,6,99)
+    elseif key == "Summon" then
+        outline(7,7,14,14,2,45) line(13,2,2,4) line(13,22,2,4)
+    elseif key == "Units" then
+        outline(5,5,8,8,99) outline(15,5,8,8,99)
+        outline(3,17,11,8,6) outline(14,17,11,8,6)
+    elseif key == "Defense" then
+        outline(6,5,16,16,4,45) line(13,10,2,11)
+    elseif key == "Config" then
+        outline(8,8,12,12,99) outline(12,12,4,4,99)
+        line(13,1,2,5) line(13,22,2,5)
+        line(1,13,5,2) line(22,13,5,2)
+    end
+    return function(color)
+        for _, part in ipairs(parts) do
+            if part:IsA("UIStroke") then part.Color = color
+            else part.BackgroundColor3 = color end
+        end
+    end
+end
 local TAB_LABELS = { Inicio="Início", Farm="Farm", Quests="Missões", World="Mundos",
     Rewards="Recompensas", Summon="Invocação", Units="Personagens",
     Raids="Raids e Torre", Defense="Defesa", Config="Configurações" }
@@ -4777,7 +4832,8 @@ local function selectTab(name)
         uiTween(bt, 0.14, { BackgroundColor3 = on and THEME.accent or THEME.control,
             BackgroundTransparency = on and 0.12 or 0.48 })
         bt.TextColor3 = on and THEME.bg or THEME.muted
-        if tabIconLabels[tn] then tabIconLabels[tn].TextColor3 = on and THEME.bg or THEME.accentSoft end
+        if tabIconLabels[tn] then tabIconLabels[tn](on and THEME.bg or THEME.accentSoft) end
+        if railIconColors[tn] then railIconColors[tn](on and THEME.bg or THEME.accentSoft) end
         if iconButtons[tn] then
             iconButtons[tn].BackgroundColor3 = on and THEME.accent or THEME.sidebar
             iconButtons[tn].TextColor3 = on and THEME.bg or THEME.accentSoft
@@ -4800,10 +4856,8 @@ local function createTab(name, order)
     b.TextXAlignment = Enum.TextXAlignment.Left
     local pad = Instance.new("UIPadding", b)
     pad.PaddingLeft = UDim.new(0, 39)
-    local icon = mkLbl(b, UDim2.fromOffset(9,0), UDim2.fromOffset(27,43),
-        TAB_ICONS[name] or "◆", active and THEME.bg or THEME.accentSoft,
-        19, false, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
-    tabIconLabels[name] = icon
+    tabIconLabels[name] = drawNeonIcon(b, name, UDim2.fromOffset(7,7),
+        active and THEME.bg or THEME.accentSoft)
     b.MouseEnter:Connect(function() if state.activeTab ~= name then uiTween(b,0.12,{BackgroundColor3=THEME.controlHover}) end end)
     b.MouseLeave:Connect(function() if state.activeTab ~= name then uiTween(b,0.12,{BackgroundColor3=THEME.control}) end end)
 	tabStrokes[name] = addStroke(b, active and THEME.accentSoft or THEME.border, active and 0.30 or 0.86)
@@ -4812,9 +4866,10 @@ local function createTab(name, order)
     rb.Size = UDim2.fromOffset(40,40)
     rb.BackgroundColor3 = active and THEME.accent or THEME.sidebar
     rb.BackgroundTransparency, rb.BorderSizePixel = active and 0 or 0.28, 0
-    rb.Text, rb.TextColor3 = TAB_ICONS[name] or "◆", active and THEME.bg or THEME.accentSoft
+    rb.Text, rb.TextColor3 = "", active and THEME.bg or THEME.accentSoft
     rb.TextSize, rb.Font, rb.AutoButtonColor = 20, Enum.Font.GothamBold, false
     addCorner(rb, 9) addStroke(rb, THEME.accentSoft, active and 0.18 or 0.90)
+    railIconColors[name] = drawNeonIcon(rb, name, UDim2.fromOffset(6,6), active and THEME.bg or THEME.accentSoft)
     rb.MouseButton1Click:Connect(function() selectTab(name) end)
     iconButtons[name] = rb
 	tabButtons[name] = b
