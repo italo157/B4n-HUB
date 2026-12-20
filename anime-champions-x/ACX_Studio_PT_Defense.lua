@@ -5708,7 +5708,7 @@ end
 
 -- Fast Loop
 function state.fastStep()
-	if not state.running then return end
+	if not state.running or state.autoDefense then return end
 	if state.restoreIdentity then state.restoreIdentity() end
 	if state.skipAnimation and state.autoSummon then dismissBannerCutsceneOverlay() end
 	if state.towerAutoClaim then state.dismissResourcesGetPopup(statusBadge) end
@@ -5857,6 +5857,8 @@ function state.mainStep()
 		if not okQ then warn("[ACX QuestClaim]", errQ) end
 	end
 	local gm = workspace:GetAttribute("GamemodeId") or "overworld"
+	-- A Defesa usa seu próprio ciclo; outras filas ficam suspensas enquanto ela está ativa.
+	if state.autoDefense then return end
 	if state.autoRaid or state.autoStage or state.autoTower or (state.fullAutoQuest and state.includeStageQuests) then
 		local okR, errR = xpcall(function() stepAutoRaidAndStage(statusBadge) end, debug.traceback)
 		if not okR then warn("[ACX RaidStep]", errR) end
