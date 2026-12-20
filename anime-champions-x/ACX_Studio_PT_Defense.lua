@@ -3267,7 +3267,7 @@ local function engageWaveEnemy(target, statusLabel, prefix)
 	if statusLabel then pcall(function() statusLabel.Text = string.format("  %s %s (%.1f)", prefix, tostring(target and target.Name or "?"), dist or 0) end) end
 end
 
-local function handleRaidIntermission(statusLabel)
+local function handleRaidIntermission(statusLabel, forceAutoVote, skipReady)
 	local Fu = safeRequire(ReplicatedStorage:FindFirstChild("Packages") and ReplicatedStorage.Packages:FindFirstChild("Fusion"))
 	local UIG = safeRequire(ClientServices and ClientServices:FindFirstChild("ClientUIService") and ClientServices.ClientUIService:FindFirstChild("UIGlobals"))
 	local uiState = (Fu and Fu.peek and UIG and UIG.RaidIntermission) and Fu.peek(UIG.RaidIntermission) or nil
@@ -3289,13 +3289,17 @@ local function handleRaidIntermission(statusLabel)
 			voteKey = tostring(data.nextStage or data.stage or data.startedAt or attr)
 		end
 	end
-	if not data then return false end
+	if not data then
+        if forceAutoVote then state.lastIntermissionVoted = nil end
+        return false, false
+    end
 	local net = ReplicatedStorage:FindFirstChild("Network")
 	local uidStr = tostring(LocalPlayer.UserId)
 	local alreadyVoted = (state.lastIntermissionVoted == voteKey) or (type(data.votes) == "table" and data.votes[uidStr] ~= nil) or (data.chosen ~= nil)
 	local alreadyReady = (type(data.ready) == "table" and data.ready[uidStr] == true)
 	local cards = data.cards or data.options or data.choices or {}
-	if not alreadyVoted and state.autoVoteBoons and #cards > 0 then
+	local voted = alreadyVoted
+	if not alreadyVoted and (state.autoVoteBoons or forceAutoVote) and #cards > 0 then
 		local bestCid, bestRk, rankMap = nil, math.huge, {}
 		for i, id in ipairs(state.boonPriority) do rankMap[id] = i end
 		for _, c in ipairs(cards) do
@@ -3303,18 +3307,19 @@ local function handleRaidIntermission(statusLabel)
 			local rk = rankMap[cid] or 999
 			if rk < bestRk then bestRk = rk bestCid = cid end
 		end
-		if bestCid and net and net:FindFirstChild("Raid_VoteCard") then
-			pcall(function() net.Raid_VoteCard:FireServer(bestCid) end)
-			state.lastIntermissionVoted = voteKey
+		local voteRemote = net and ((forceAutoVote and net:FindFirstChild("Defense_VoteCard")) or net:FindFirstChild("Raid_VoteCard"))
+		if bestCid and voteRemote and voteRemote:IsA("RemoteEvent") then
+			local okVote = pcall(function() voteRemote:FireServer(bestCid) end)
+            if okVote then voted = true state.lastIntermissionVoted = voteKey end
 			if statusLabel then pcall(function() statusLabel.Text = "  Boon Voted: " .. tostring(bestCid) end) end
 		end
 	end
-	if not alreadyReady and state.autoReadyNextStage and net and net:FindFirstChild("Raid_ReadyNextStage") then
+	if not skipReady and not alreadyReady and state.autoReadyNextStage and net and net:FindFirstChild("Raid_ReadyNextStage") then
 		task.wait(0.2)
 		pcall(function() net.Raid_ReadyNextStage:FireServer() end)
 		if statusLabel then pcall(function() statusLabel.Text = "  Raid: Ready Next Stage" end) end
 	end
-	return true
+	return true, voted
 end
 
 local function skipStageCutscenesStep()
@@ -5869,11 +5874,104 @@ do
         end
         return chosen
     end
+    -- Seleção visual dos bônus: o modo Defesa mostra cartas como a Raid, mas
+    -- algumas versões usam um estado de interface diferente do RaidIntermission.
+    local function chooseDefenseCardUi()
+        if (os.clock() - (state.lastDefenseCardScanAt or 0)) < 0.35 then return false end
+        state.lastDefenseCardScanAt = os.clock()
+        local options = {}
+        for _, gui in ipairs(PlayerGui:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= EXISTING_GUI_NAME then
+                for _, button in ipairs(gui:GetDescendants()) do
+                    if button:IsA("GuiButton") and button.Visible and button.Active
+                        and button.AbsoluteSize.X > 20 and button.AbsoluteSize.Y > 12 then
+                        local path = button.Name:lower()
+                        local parent = button.Parent
+                        local visible = true
+                        while parent and parent ~= gui do
+                            path = path .. " " .. parent.Name:lower()
+                            if parent:IsA("GuiObject") and not parent.Visible then visible = false break end
+                            parent = parent.Parent
+                        end
+                        local text = (button:IsA("TextButton") and button.Text or "")
+                        local context = (gui.Name .. " " .. path):lower()
+                        local defenseCards = context:find("defense", 1, true)
+                            or context:find("intermission", 1, true)
+                            or context:find("upgrade", 1, true)
+                            or context:find("boon", 1, true)
+                        if visible and defenseCards and (path:find("card", 1, true)
+                            or path:find("upgrade", 1, true)
+                            or path:find("boon", 1, true)
+                            or path:find("choice", 1, true)
+                            or path:find("option", 1, true)) then
+                            local lower = (path .. " " .. text):lower()
+                            if not (lower:find("close", 1, true)
+                                or lower:find("skip", 1, true)
+                                or lower:find("exit", 1, true)
+                                or lower:find("back", 1, true)
+                                or lower:find("reroll", 1, true)
+                                or lower:find("detail", 1, true)) then
+                                local cardText = text
+                                for _, child in ipairs((button.Parent or button):GetDescendants()) do
+                                    if child:IsA("TextLabel") and child.Visible then
+                                        cardText = cardText .. " " .. child.Text
+                                    end
+                                end
+                                local ranking = cardText:lower()
+                                local score = ranking:find("gem", 1, true) and 3
+                                    or (ranking:find("damage", 1, true)
+                                        or ranking:find("dano", 1, true)) and 2 or 1
+                                table.insert(options, { button=button, score=score,
+                                    label=cardText:sub(1,70), gui=gui })
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        -- Exige várias opções visíveis para não clicar em menus permanentes.
+        if #options < 2 then state.lastDefenseCardUiKey = nil return false end
+        table.sort(options, function(a,b)
+            if a.score ~= b.score then return a.score > b.score end
+            return a.button.AbsolutePosition.X < b.button.AbsolutePosition.X
+        end)
+        local selected = options[1]
+        local key = tostring(selected.gui) .. ":" .. tostring(selected.button)
+            .. ":" .. selected.label
+        if state.lastDefenseCardUiKey == key
+            and (os.clock() - (state.lastDefenseCardUiAt or 0)) < 3 then
+            return true
+        end
+        local btn = selected.button
+        local p = btn.AbsolutePosition + btn.AbsoluteSize * 0.5
+        local clicked = pcall(function()
+            VirtualInputManager:SendMouseButtonEvent(p.X,p.Y,0,true,game,0)
+            VirtualInputManager:SendMouseButtonEvent(p.X,p.Y,0,false,game,0)
+        end)
+        if not clicked and type(firesignal) == "function" then
+            clicked = pcall(firesignal, btn.Activated)
+        end
+        if clicked then
+            state.lastDefenseCardUiKey = key
+            state.lastDefenseCardUiAt = os.clock()
+            state.defenseStatus = "Carta escolhida: " .. selected.label
+            return true
+        end
+        return false
+    end
+
     function state.defenseStep()
         local mode = workspace:GetAttribute("GamemodeId") or "overworld"
         if mode == "defense" then
             if handleMatchResultsVote(statusBadge, "retry", 5) then
                 state.defenseStatus = "Resultado: repetindo Defesa Solo..."
+                return
+            end
+            if chooseDefenseCardUi() then return end
+            local activeCards, voted = handleRaidIntermission(statusBadge, true, true)
+            if activeCards then
+                state.defenseStatus = voted and "Carta votada; aguardando próxima onda..."
+                    or "Cartas disponíveis; tentando seleção..."
                 return
             end
             local _, _, hrp = getCharacterParts()
