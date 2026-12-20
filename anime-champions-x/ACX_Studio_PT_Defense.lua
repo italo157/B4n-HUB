@@ -3300,13 +3300,19 @@ local function handleRaidIntermission(statusLabel, forceAutoVote, skipReady)
 	local cards = data.cards or data.options or data.choices or {}
 	local voted = alreadyVoted
 	if not alreadyVoted and (state.autoVoteBoons or forceAutoVote) and #cards > 0 then
-		local bestCid, bestRk, rankMap = nil, math.huge, {}
-		for i, id in ipairs(state.boonPriority) do rankMap[id] = i end
-		for _, c in ipairs(cards) do
-			local cid = type(c) == "table" and (c.id or c.boonId or c.cardId) or c
-			local rk = rankMap[cid] or 999
-			if rk < bestRk then bestRk = rk bestCid = cid end
-		end
+		local bestCid = nil
+        if forceAutoVote then
+            local card = cards[math.ceil(#cards / 2)]
+            bestCid = type(card) == "table" and (card.id or card.boonId or card.cardId) or card
+        else
+            local bestRk, rankMap = math.huge, {}
+            for i, id in ipairs(state.boonPriority) do rankMap[id] = i end
+            for _, c in ipairs(cards) do
+                local cid = type(c) == "table" and (c.id or c.boonId or c.cardId) or c
+                local rk = rankMap[cid] or 999
+                if rk < bestRk then bestRk = rk bestCid = cid end
+            end
+        end
 		local voteRemote = net and ((forceAutoVote and net:FindFirstChild("Defense_VoteCard")) or net:FindFirstChild("Raid_VoteCard"))
 		if bestCid and voteRemote and voteRemote:IsA("RemoteEvent") then
 			local okVote = pcall(function() voteRemote:FireServer(bestCid) end)
@@ -3927,11 +3933,11 @@ end
 -- ZCK HUB: MACOS TRANSLUCENT 9-TAB HORIZONTAL UI
 -- ============================================================================
 local THEME = {
-	bg = Color3.fromRGB(15, 16, 29), sidebar = Color3.fromRGB(25, 22, 43), card = Color3.fromRGB(32, 28, 52),
-	control = Color3.fromRGB(48, 42, 71), controlHover = Color3.fromRGB(68, 54, 99),
-	border = Color3.fromRGB(255, 255, 255), accent = Color3.fromRGB(113, 69, 214), accentSoft = Color3.fromRGB(177, 139, 255),
-	green = Color3.fromRGB(46, 201, 145), red = Color3.fromRGB(249, 99, 120), amber = Color3.fromRGB(255, 186, 92),
-	purple = Color3.fromRGB(175, 122, 255), text = Color3.fromRGB(244, 246, 252), muted = Color3.fromRGB(152, 162, 182),
+	bg = Color3.fromRGB(7, 20, 42), sidebar = Color3.fromRGB(13, 34, 62), card = Color3.fromRGB(14, 38, 68),
+	control = Color3.fromRGB(20, 46, 76), controlHover = Color3.fromRGB(25, 65, 101),
+	border = Color3.fromRGB(60, 150, 190), accent = Color3.fromRGB(0, 203, 226), accentSoft = Color3.fromRGB(100, 240, 255),
+	green = Color3.fromRGB(0, 220, 224), red = Color3.fromRGB(255, 116, 132), amber = Color3.fromRGB(255, 178, 110),
+	purple = Color3.fromRGB(75, 132, 242), text = Color3.fromRGB(237, 251, 255), muted = Color3.fromRGB(146, 184, 208),
 }
 
 local function addCorner(inst, r) Instance.new("UICorner", inst).CornerRadius = UDim.new(0, r or 8) return inst end
@@ -4428,13 +4434,13 @@ end
 
 
 
-local WINDOW_W, WINDOW_H = 950, 595
+local WINDOW_W, WINDOW_H = 1120, 700
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 mainFrame.Size, mainFrame.Position = UDim2.fromOffset(WINDOW_W, WINDOW_H), UDim2.fromScale(0.5, 0.5)
-mainFrame.BackgroundColor3, mainFrame.BackgroundTransparency, mainFrame.BorderSizePixel, mainFrame.ClipsDescendants, mainFrame.Parent = THEME.bg, 0.16, 0, true, screenGui
-addCorner(mainFrame, 14) addStroke(mainFrame, THEME.border, 0.84)
+mainFrame.BackgroundColor3, mainFrame.BackgroundTransparency, mainFrame.BorderSizePixel, mainFrame.ClipsDescendants, mainFrame.Parent = THEME.bg, 0.02, 0, true, screenGui
+addCorner(mainFrame, 16) addStroke(mainFrame, THEME.accent, 0.32)
 local mainScale = Instance.new("UIScale", mainFrame)
 do
 	local function updateResponsiveScale()
@@ -4472,34 +4478,36 @@ mobileToggleBtn.ZIndex = 90
 addCorner(mobileToggleBtn, 12) addStroke(mobileToggleBtn, THEME.accentSoft, 0.45)
 do
 	local grad = Instance.new("UIGradient", mainFrame)
-	grad.Color = ColorSequence.new(Color3.fromRGB(32, 36, 48), Color3.fromRGB(14, 16, 22))
+	grad.Color = ColorSequence.new(Color3.fromRGB(11, 34, 69), Color3.fromRGB(6, 17, 37))
 	grad.Rotation = 135
 end
 
 local header = Instance.new("Frame")
-header.Size, header.BackgroundColor3, header.BackgroundTransparency, header.BorderSizePixel, header.Parent = UDim2.new(1, 0, 0, 40), Color3.fromRGB(255,255,255), 0.96, 0, mainFrame
+header.Size, header.BackgroundColor3, header.BackgroundTransparency, header.BorderSizePixel, header.Parent = UDim2.new(1, 0, 0, 56), THEME.sidebar, 0.03, 0, mainFrame
 local headerDiv = Instance.new("Frame", header)
 headerDiv.Position, headerDiv.Size, headerDiv.BackgroundColor3, headerDiv.BackgroundTransparency, headerDiv.BorderSizePixel = UDim2.new(0,0,1,-1), UDim2.new(1,0,0,1), THEME.border, 0.90, 0
 
 local function mkTrafficDot(xPos, col, glyph)
 	local d = Instance.new("TextButton")
-	d.Size, d.Position, d.BackgroundColor3, d.Text, d.TextColor3 = UDim2.fromOffset(12, 12), UDim2.fromOffset(xPos, 14), col, "", Color3.fromRGB(30,18,18)
-	d.Font, d.TextSize, d.AutoButtonColor, d.Parent = Enum.Font.GothamBold, 9, false, header
-	addCorner(d, 99) addStroke(d, Color3.fromRGB(0,0,0), 0.78)
-	d.MouseEnter:Connect(function() d.Text = glyph end)
-	d.MouseLeave:Connect(function() d.Text = "" end)
+	d.Size, d.Position, d.BackgroundColor3, d.Text, d.TextColor3 = UDim2.fromOffset(23, 23), UDim2.fromOffset(xPos, 16), THEME.control, glyph, col
+	d.Font, d.TextSize, d.AutoButtonColor, d.Parent = Enum.Font.GothamBold, 16, false, header
+	addCorner(d, 6) addStroke(d, THEME.border, 0.76)
+    d.MouseEnter:Connect(function() uiTween(d, 0.12, { BackgroundColor3 = THEME.controlHover }) end)
+    d.MouseLeave:Connect(function() uiTween(d, 0.12, { BackgroundColor3 = THEME.control }) end)
 	return d
 end
-local closeBtn = mkTrafficDot(14, THEME.red, "x")
-local minBtn = mkTrafficDot(34, THEME.amber, "-")
-local glassBtn = mkTrafficDot(54, THEME.green, "+")
+local closeBtn = mkTrafficDot(WINDOW_W - 34, THEME.red, "×")
+local minBtn = mkTrafficDot(WINDOW_W - 64, THEME.text, "−")
+local glassBtn = mkTrafficDot(WINDOW_W - 94, THEME.accentSoft, "◈")
 
-mkLbl(header, UDim2.fromOffset(78, 0), UDim2.fromOffset(270, 40), "B4N  /  ACX STUDIO PT", THEME.text, 15, false, Enum.Font.GothamBold)
+local brand = mkLbl(header, UDim2.fromOffset(20, 5), UDim2.fromOffset(42, 43), "♛", THEME.accentSoft, 33, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(70, 4), UDim2.fromOffset(230, 30), "B4N HUB", THEME.text, 23, false, Enum.Font.GothamBold)
+mkLbl(header, UDim2.fromOffset(72, 32), UDim2.fromOffset(330, 16), "ANIME CHAMPIONS X  •  AUTOMAÇÃO", THEME.muted, 10, false, Enum.Font.GothamBold)
 
 local statusBadge
 do
 	local statusPill = Instance.new("Frame", header)
-	statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.fromOffset(360, 8), UDim2.new(1, -453, 0, 24), THEME.control, 0.34, 0
+	statusPill.Position, statusPill.Size, statusPill.BackgroundColor3, statusPill.BackgroundTransparency, statusPill.BorderSizePixel = UDim2.new(1,-317,0,15), UDim2.fromOffset(185,26), THEME.control, 0.34, 0
 	addCorner(statusPill, 99) addStroke(statusPill, THEME.border, 0.88)
 	local statusDot = Instance.new("Frame", statusPill)
 	statusDot.Position, statusDot.Size, statusDot.BackgroundColor3, statusDot.BorderSizePixel = UDim2.fromOffset(9, 8), UDim2.fromOffset(8, 8), THEME.green, 0
@@ -4545,19 +4553,33 @@ end
 
 do
 	local bagBtn = Instance.new("TextButton", header)
-	bagBtn.Position, bagBtn.Size, bagBtn.BackgroundColor3, bagBtn.BackgroundTransparency, bagBtn.BorderSizePixel = UDim2.new(1, -80, 0, 8), UDim2.fromOffset(68, 24), THEME.accent, 0.22, 0
+	bagBtn.Position, bagBtn.Size, bagBtn.BackgroundColor3, bagBtn.BackgroundTransparency, bagBtn.BorderSizePixel = UDim2.new(1, -410, 0, 15), UDim2.fromOffset(78, 26), THEME.accent, 0.22, 0
 	bagBtn.Text, bagBtn.TextColor3, bagBtn.Font, bagBtn.TextSize, bagBtn.AutoButtonColor = "Items", THEME.text, Enum.Font.GothamBold, 11, false
 	addCorner(bagBtn, 99) addStroke(bagBtn, THEME.accentSoft, 0.45)
 	bagBtn.MouseButton1Click:Connect(function() task.spawn(state.openItemsBag) end)
 end
 
 local contentRoot = Instance.new("Frame")
-contentRoot.Position, contentRoot.Size, contentRoot.BackgroundTransparency, contentRoot.Parent = UDim2.fromOffset(0, 40), UDim2.new(1, 0, 1, -40), 1, mainFrame
+contentRoot.Position, contentRoot.Size, contentRoot.BackgroundTransparency, contentRoot.Parent = UDim2.fromOffset(0, 56), UDim2.new(1, 0, 1, -56), 1, mainFrame
 
-local navCaption = mkLbl(contentRoot, UDim2.fromOffset(19, 8), UDim2.fromOffset(172, 17), "NAVEGAÇÃO", THEME.muted, 10, false, Enum.Font.GothamBold)
+local iconRail = Instance.new("ScrollingFrame", contentRoot)
+iconRail.Name = "B4N_IconRail"
+iconRail.Position, iconRail.Size = UDim2.fromOffset(8,12), UDim2.new(0,54,1,-24)
+iconRail.BackgroundColor3, iconRail.BackgroundTransparency, iconRail.BorderSizePixel = THEME.sidebar, 0.05, 0
+iconRail.ScrollBarThickness = 0
+iconRail.AutomaticCanvasSize = Enum.AutomaticSize.Y
+iconRail.CanvasSize = UDim2.fromOffset(0,0)
+addCorner(iconRail, 12) addStroke(iconRail, THEME.accent, 0.75)
+local railLayout = Instance.new("UIListLayout", iconRail)
+railLayout.Padding, railLayout.SortOrder, railLayout.HorizontalAlignment =
+    UDim.new(0,7), Enum.SortOrder.LayoutOrder, Enum.HorizontalAlignment.Center
+local railPad = Instance.new("UIPadding", iconRail)
+railPad.PaddingTop, railPad.PaddingBottom = UDim.new(0,10), UDim.new(0,10)
+local navCaption = mkLbl(contentRoot, UDim2.fromOffset(76, 9), UDim2.fromOffset(180, 16),
+    "FUNÇÕES DO HUB", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
 local searchBox = Instance.new("TextBox", contentRoot)
 searchBox.Name = "BuscaDeFuncoes"
-searchBox.Position, searchBox.Size = UDim2.fromOffset(12, 29), UDim2.fromOffset(180, 37)
+searchBox.Position, searchBox.Size = UDim2.fromOffset(72, 29), UDim2.fromOffset(184, 40)
 searchBox.BackgroundColor3, searchBox.BorderSizePixel = THEME.control, 0
 searchBox.Font, searchBox.TextSize = Enum.Font.Gotham, 13
 searchBox.TextColor3, searchBox.PlaceholderColor3 = THEME.text, THEME.muted
@@ -4568,7 +4590,7 @@ local searchPadding = Instance.new("UIPadding", searchBox)
 searchPadding.PaddingLeft = UDim.new(0, 10)
 
 local sidebar = Instance.new("ScrollingFrame")
-sidebar.Position, sidebar.Size, sidebar.BackgroundColor3, sidebar.BackgroundTransparency, sidebar.BorderSizePixel = UDim2.fromOffset(12, 78), UDim2.new(0, 180, 1, -90), THEME.sidebar, 0.28, 0
+sidebar.Position, sidebar.Size, sidebar.BackgroundColor3, sidebar.BackgroundTransparency, sidebar.BorderSizePixel = UDim2.fromOffset(72, 78), UDim2.new(0, 184, 1, -90), THEME.sidebar, 0.06, 0
 sidebar.ScrollBarThickness, sidebar.AutomaticCanvasSize, sidebar.CanvasSize, sidebar.Parent = 2, Enum.AutomaticSize.Y, UDim2.fromOffset(0,0), contentRoot
 addCorner(sidebar, 10) addStroke(sidebar, THEME.border, 0.88)
 do
@@ -4577,7 +4599,7 @@ do
 end
 
 local pageHolder = Instance.new("Frame")
-pageHolder.Position, pageHolder.Size, pageHolder.BackgroundTransparency, pageHolder.Parent = UDim2.fromOffset(204, 12), UDim2.new(1, -216, 1, -24), 1, contentRoot
+pageHolder.Position, pageHolder.Size, pageHolder.BackgroundTransparency, pageHolder.Parent = UDim2.fromOffset(270, 12), UDim2.new(1, -283, 1, -24), 1, contentRoot
 
 local activePopup = nil
 local function closeActiveDropdown() if activePopup then activePopup:Destroy() activePopup = nil end end
@@ -4735,7 +4757,9 @@ local function createDropdown(opts)
 	return { refresh = updateText }
 end
 
-local pages, tabButtons, tabStrokes = {}, {}, {}
+local pages, tabButtons, tabStrokes, iconButtons, tabIconLabels = {}, {}, {}, {}, {}
+local TAB_ICONS = { Inicio="⌂", Farm="⚔", Quests="☷", World="◎", Rewards="✦",
+    Summon="◇", Units="♟", Raids="⚔", Defense="⬡", Config="⚙" }
 local TAB_LABELS = { Inicio="Início", Farm="Farm", Quests="Missões", World="Mundos",
     Rewards="Recompensas", Summon="Invocação", Units="Personagens",
     Raids="Raids e Torre", Defense="Defesa", Config="Configurações" }
@@ -4752,7 +4776,12 @@ local function selectTab(name)
         local on = tn == name
         uiTween(bt, 0.14, { BackgroundColor3 = on and THEME.accent or THEME.control,
             BackgroundTransparency = on and 0.12 or 0.48 })
-        bt.TextColor3 = on and THEME.text or THEME.muted
+        bt.TextColor3 = on and THEME.bg or THEME.muted
+        if tabIconLabels[tn] then tabIconLabels[tn].TextColor3 = on and THEME.bg or THEME.accentSoft end
+        if iconButtons[tn] then
+            iconButtons[tn].BackgroundColor3 = on and THEME.accent or THEME.sidebar
+            iconButtons[tn].TextColor3 = on and THEME.bg or THEME.accentSoft
+        end
         bt.Font = on and Enum.Font.GothamBold or Enum.Font.GothamSemibold
         if tabStrokes[tn] then tabStrokes[tn].Color = on and THEME.accentSoft or THEME.border end
     end
@@ -4764,9 +4793,30 @@ local function createTab(name, order)
 	local active = (name == state.activeTab)
 	local b = Instance.new("TextButton")
 	b.Size, b.LayoutOrder, b.BackgroundColor3, b.BackgroundTransparency, b.Text, b.TextColor3, b.Font, b.TextSize, b.AutoButtonColor, b.Parent =
-		UDim2.new(1,0,0,39), order, active and THEME.accent or THEME.control, active and 0.14 or 0.48, TAB_LABELS[name] or name, active and THEME.text or THEME.muted, active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 11, false, sidebar
-	addCorner(b, 7)
-	tabStrokes[name] = addStroke(b, active and THEME.accentSoft or THEME.border, active and 0.55 or 1)
+		UDim2.new(1,0,0,43), order, active and THEME.accent or THEME.control, active and 0.08 or 0.30,
+        TAB_LABELS[name] or name, active and THEME.bg or THEME.text,
+        active and Enum.Font.GothamBold or Enum.Font.GothamSemibold, 13, false, sidebar
+	addCorner(b, 9)
+    b.TextXAlignment = Enum.TextXAlignment.Left
+    local pad = Instance.new("UIPadding", b)
+    pad.PaddingLeft = UDim.new(0, 39)
+    local icon = mkLbl(b, UDim2.fromOffset(9,0), UDim2.fromOffset(27,43),
+        TAB_ICONS[name] or "◆", active and THEME.bg or THEME.accentSoft,
+        19, false, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+    tabIconLabels[name] = icon
+    b.MouseEnter:Connect(function() if state.activeTab ~= name then uiTween(b,0.12,{BackgroundColor3=THEME.controlHover}) end end)
+    b.MouseLeave:Connect(function() if state.activeTab ~= name then uiTween(b,0.12,{BackgroundColor3=THEME.control}) end end)
+	tabStrokes[name] = addStroke(b, active and THEME.accentSoft or THEME.border, active and 0.30 or 0.86)
+    local rb = Instance.new("TextButton", iconRail)
+    rb.Name, rb.LayoutOrder = "Icon_" .. name, order
+    rb.Size = UDim2.fromOffset(40,40)
+    rb.BackgroundColor3 = active and THEME.accent or THEME.sidebar
+    rb.BackgroundTransparency, rb.BorderSizePixel = active and 0 or 0.28, 0
+    rb.Text, rb.TextColor3 = TAB_ICONS[name] or "◆", active and THEME.bg or THEME.accentSoft
+    rb.TextSize, rb.Font, rb.AutoButtonColor = 20, Enum.Font.GothamBold, false
+    addCorner(rb, 9) addStroke(rb, THEME.accentSoft, active and 0.18 or 0.90)
+    rb.MouseButton1Click:Connect(function() selectTab(name) end)
+    iconButtons[name] = rb
 	tabButtons[name] = b
 	b.MouseButton1Click:Connect(function() selectTab(name) end)
 	return p
@@ -4885,32 +4935,124 @@ do
 	
 end
 
--- Defesa: controles próprios, prioridade fixa de baús de gemas.
+-- Defesa: layout inspirado no painel azul neon escolhido pelo usuário.
 do
-    local left = createCard(pages.Defense, UDim2.fromOffset(0,0), UDim2.new(0.5,-4,1,0), true)
-    local right = createCard(pages.Defense, UDim2.new(0.5,4,0,0), UDim2.new(0.5,-4,1,0), true)
-    mkLbl(left, UDim2.fromOffset(12,12), UDim2.new(1,-24,0,32),
-        "DEFESA AUTOMÁTICA", THEME.accentSoft, 15, false, Enum.Font.GothamBold)
-    createToggleRow(left, "Iniciar Defesa Solo", UDim2.fromOffset(10,55),
-        UDim2.new(1,-20,0,42), state.autoDefense, THEME.purple,
-        function(on) state.autoDefense=on state.lastDefenseQueue=0 saveConfig() end)
-    mkLbl(left, UDim2.fromOffset(12,116), UDim2.new(1,-24,0,130),
-        "Prioridade durante a Defesa:\n1. Baús de gemas vivos no mapa\n2. Outros inimigos\n3. Próxima onda e repetir partida",
-        THEME.text, 13, true, Enum.Font.GothamSemibold)
-    mkLbl(left, UDim2.fromOffset(12,261), UDim2.new(1,-24,0,70),
-        "As cartas da Defesa são escolhidas automaticamente assim que aparecem.",
-        THEME.muted, 11, true)
-    mkLbl(right, UDim2.fromOffset(12,12), UDim2.new(1,-24,0,32),
-        "ATIVIDADE EM TEMPO REAL", THEME.accentSoft, 15, false, Enum.Font.GothamBold)
-    uiRefs.defenseStatus = mkLbl(right, UDim2.fromOffset(12,57),
-        UDim2.new(1,-24,0,100), "Defesa aguardando...", THEME.text, 13, true)
-    createPrimaryButton(right, "Ir para habilidades", UDim2.fromOffset(10,187),
-        UDim2.new(1,-20,0,40), THEME.accent, function() selectTab("Config") end)
+    local function panel(parent, pos, size, highlighted)
+        local f = Instance.new("Frame", parent)
+        f.Position, f.Size = pos, size
+        f.BackgroundColor3 = highlighted and THEME.controlHover or THEME.card
+        f.BackgroundTransparency, f.BorderSizePixel = 0.04, 0
+        addCorner(f, 12)
+        addStroke(f, highlighted and THEME.accent or THEME.border,
+            highlighted and 0.24 or 0.72)
+        return f
+    end
+
+    local hero = panel(pages.Defense, UDim2.fromOffset(0,0),
+        UDim2.new(1,0,0,98), true)
+    local heroGrad = Instance.new("UIGradient", hero)
+    heroGrad.Color = ColorSequence.new(Color3.fromRGB(10,55,91),
+        Color3.fromRGB(8,25,55))
+    heroGrad.Rotation = 0
+    local emblem = mkLbl(hero, UDim2.fromOffset(19,14), UDim2.fromOffset(64,68),
+        "⬡", THEME.accentSoft, 56, false, Enum.Font.GothamBold,
+        Enum.TextXAlignment.Center)
+    emblem.TextStrokeColor3 = THEME.accent
+    emblem.TextStrokeTransparency = 0.45
+    mkLbl(hero, UDim2.fromOffset(92,14), UDim2.new(1,-110,0,42),
+        "DEFESA", THEME.accentSoft, 31, false, Enum.Font.GothamBold)
+    mkLbl(hero, UDim2.fromOffset(94,57), UDim2.new(1,-110,0,23),
+        "Automação completa do modo Defesa", THEME.text, 13)
+
+    local autoPanel = panel(pages.Defense, UDim2.fromOffset(0,109),
+        UDim2.new(1,0,0,69), true)
+    mkLbl(autoPanel, UDim2.fromOffset(18,11), UDim2.fromOffset(42,45),
+        "✦", THEME.red, 29, false, Enum.Font.GothamBold,
+        Enum.TextXAlignment.Center)
+    mkLbl(autoPanel, UDim2.fromOffset(70,9), UDim2.new(1,-295,0,29),
+        "Auto Defesa", THEME.text, 18, false, Enum.Font.GothamBold)
+    mkLbl(autoPanel, UDim2.fromOffset(71,38), UDim2.new(1,-310,0,18),
+        "Baús, inimigos, ondas e cartas da Defesa.", THEME.muted, 11)
+    createToggleRow(autoPanel, "Ativar", UDim2.new(1,-160,0,17),
+        UDim2.fromOffset(143,35), state.autoDefense, THEME.accent,
+        function(on)
+            state.autoDefense = on
+            state.lastDefenseQueue = 0
+            saveConfig()
+        end)
+
+    local priority = panel(pages.Defense, UDim2.fromOffset(0,189),
+        UDim2.new(1,0,0,91), false)
+    mkLbl(priority, UDim2.fromOffset(15,8), UDim2.new(1,-30,0,20),
+        "PRIORIDADE DE AÇÕES", THEME.text, 13, false, Enum.Font.GothamBold)
+    local labels = { "1   BAÚS DE GEMAS", "2   INIMIGOS", "3   PRÓXIMA ONDA" }
+    for i, label in ipairs(labels) do
+        local item = panel(priority, UDim2.new((i-1)/3, i==1 and 14 or 7, 0,37),
+            UDim2.new(1/3,-21,0,43), i==1)
+        mkLbl(item, UDim2.fromOffset(10,2), UDim2.new(1,-20,1,-4),
+            label, i==1 and THEME.accentSoft or THEME.text, 12,
+            false, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+    end
+
+    local gems = panel(pages.Defense, UDim2.fromOffset(0,291),
+        UDim2.new(0.5,-6,0,82), false)
+    mkLbl(gems, UDim2.fromOffset(18,10), UDim2.fromOffset(52,57),
+        "◇", THEME.accentSoft, 42, false, Enum.Font.GothamBold,
+        Enum.TextXAlignment.Center)
+    mkLbl(gems, UDim2.fromOffset(77,10), UDim2.new(1,-93,0,22),
+        "BAÚS DE GEMAS NO MAPA", THEME.muted, 11, false, Enum.Font.GothamBold)
+    uiRefs.defenseChestCount = mkLbl(gems, UDim2.fromOffset(78,33),
+        UDim2.new(1,-94,0,37), "0", THEME.accentSoft, 28, false, Enum.Font.GothamBold)
+
+    local wave = panel(pages.Defense, UDim2.new(0.5,6,0,291),
+        UDim2.new(0.5,-6,0,82), false)
+    mkLbl(wave, UDim2.fromOffset(17,10), UDim2.fromOffset(52,57),
+        "≋", THEME.accentSoft, 42, false, Enum.Font.GothamBold,
+        Enum.TextXAlignment.Center)
+    mkLbl(wave, UDim2.fromOffset(77,10), UDim2.new(1,-93,0,22),
+        "ONDA ATUAL", THEME.muted, 11, false, Enum.Font.GothamBold)
+    uiRefs.defenseWave = mkLbl(wave, UDim2.fromOffset(78,33),
+        UDim2.new(1,-94,0,37), "—", THEME.accentSoft, 28, false, Enum.Font.GothamBold)
+
+    local cards = panel(pages.Defense, UDim2.fromOffset(0,384),
+        UDim2.new(1,0,0,160), false)
+    mkLbl(cards, UDim2.fromOffset(16,9), UDim2.new(1,-32,0,23),
+        "CARTAS DA DEFESA", THEME.text, 14, false, Enum.Font.GothamBold)
+    mkLbl(cards, UDim2.fromOffset(16,32), UDim2.new(1,-32,0,19),
+        "O hub escolhe imediatamente a carta central de dano.", THEME.muted, 11)
+    local cardNames = { "1   ESQUERDA", "2   DANO", "3   DIREITA" }
+    local symbols = { "◇", "⚔", "⬡" }
+    for i = 1,3 do
+        local card = panel(cards,
+            UDim2.new((i-1)/3, i==1 and 13 or 6, 0,58),
+            UDim2.new(1/3,-20,0,88), i==2)
+        mkLbl(card, UDim2.fromOffset(12,10), UDim2.fromOffset(43,66),
+            symbols[i], i==2 and THEME.accentSoft or THEME.muted,
+            30, false, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+        mkLbl(card, UDim2.fromOffset(58,11), UDim2.new(1,-68,0,25),
+            cardNames[i], i==2 and THEME.accentSoft or THEME.text,
+            12, false, Enum.Font.GothamBold)
+        mkLbl(card, UDim2.fromOffset(58,39), UDim2.new(1,-68,0,40),
+            i==2 and "Escolha automática" or "Disponível na rodada",
+            THEME.muted, 10, true)
+    end
+
+    local footer = panel(pages.Defense, UDim2.fromOffset(0,555),
+        UDim2.new(1,0,0,55), false)
+    mkLbl(footer, UDim2.fromOffset(15,8), UDim2.fromOffset(178,19),
+        "ATIVIDADE EM TEMPO REAL", THEME.accentSoft, 10, false, Enum.Font.GothamBold)
+    uiRefs.defenseStatus = mkLbl(footer, UDim2.fromOffset(194,6),
+        UDim2.new(1,-210,0,43), "Defesa aguardando...", THEME.text, 12,
+        true, Enum.Font.GothamSemibold)
     task.spawn(function()
         while state.running and uiRefs.defenseStatus.Parent do
             uiRefs.defenseStatus.Text = state.autoDefense
                 and (state.defenseStatus or "Defesa ligada. Aguardando partida...")
                 or "Defesa desligada."
+            uiRefs.defenseChestCount.Text = tostring(state.defenseChestCount or 0)
+            local waveNumber = workspace:GetAttribute("DefenseWave")
+                or workspace:GetAttribute("Wave") or workspace:GetAttribute("CurrentWave")
+            uiRefs.defenseWave.Text = tostring(waveNumber or "—")
             task.wait(0.5)
         end
     end)
@@ -5849,10 +5991,11 @@ do
         return gem ~= nil and chest ~= nil
     end
     local function nearestGemChest(origin)
-        local chosen, distance = nil, math.huge
+        local chosen, distance, count = nil, math.huge, 0
         local hostiles = scanEcsUnits()
         local function consider(model)
             if not (isGemChest(model) and isEnemyAlive(model)) then return end
+            count = count + 1
             local part = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
             if not part then return end
             local d = (part.Position - origin).Magnitude
@@ -5872,6 +6015,7 @@ do
         if not chosen then
             for _, model in ipairs(state.defenseChestFallback or {}) do consider(model) end
         end
+        state.defenseChestCount = count
         return chosen
     end
     -- Seleção visual dos bônus: o modo Defesa mostra cartas como a Raid, mas
@@ -5932,10 +6076,9 @@ do
         -- Exige várias opções visíveis para não clicar em menus permanentes.
         if #options < 2 then state.lastDefenseCardUiKey = nil return false end
         table.sort(options, function(a,b)
-            if a.score ~= b.score then return a.score > b.score end
             return a.button.AbsolutePosition.X < b.button.AbsolutePosition.X
         end)
-        local selected = options[1]
+        local selected = options[math.ceil(#options / 2)]
         local key = tostring(selected.gui) .. ":" .. tostring(selected.button)
             .. ":" .. selected.label
         if state.lastDefenseCardUiKey == key
