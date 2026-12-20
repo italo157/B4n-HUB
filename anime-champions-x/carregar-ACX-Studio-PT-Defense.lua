@@ -1,7 +1,7 @@
 -- B4N HUB / ACX Studio PT / Defesa (19-12-2026)
 -- Entrada separada da beta 19 original.
 local sourceUrl = "https://raw.githubusercontent.com/italo157/B4n-HUB/main/anime-champions-x/ACX_Studio_PT_Defense.lua"
-local ok, source = pcall(function() return game:HttpGet(sourceUrl .. "?b4n=studio-pt-defense-2") end)
+local ok, source = pcall(function() return game:HttpGet(sourceUrl .. "?b4n=studio-pt-defense-3") end)
 if not ok or type(source) ~= "string" or #source < 100000 then
     warn("[B4N HUB] Falha ao baixar o ACX Studio PT: " .. tostring(source))
     return
