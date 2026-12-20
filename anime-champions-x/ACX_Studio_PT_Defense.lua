@@ -20,6 +20,14 @@ end
 -- IDs internos de rede e de conteúdo permanecem em sua forma exigida pelo jogo.
 
 local startupEnv = (getgenv and getgenv()) or _G
+local B4N_UI_VERSION = "neon-7"
+if startupEnv.__B4N_STUDIO_VERSION ~= B4N_UI_VERSION
+    and type(startupEnv.__B4N_STUDIO_SHOW) == "function" then
+    if type(startupEnv.__ACX_SHUTDOWN) == "function" then
+        pcall(startupEnv.__ACX_SHUTDOWN)
+    end
+    startupEnv.__B4N_STUDIO_SHOW = nil
+end
 if type(startupEnv.__B4N_STUDIO_SHOW) == "function" then
     local ok, shown = pcall(startupEnv.__B4N_STUDIO_SHOW)
     if ok and shown then return end
@@ -29,6 +37,7 @@ if type(startupEnv.__B4N_STUDIO_LOADING) == "number"
     return
 end
 startupEnv.__B4N_STUDIO_LOADING = os.clock()
+startupEnv.__B4N_STUDIO_VERSION = B4N_UI_VERSION
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -5946,6 +5955,7 @@ end)
 local function shutdownHub(shouldRetreat)
     local env = (getgenv and getgenv()) or _G
     env.__B4N_STUDIO_SHOW = nil
+    env.__B4N_STUDIO_VERSION = nil
     env.__B4N_STUDIO_LOADING = nil
     env.__B4N_STUDIO_TP_KEY = nil
 	closeActiveDropdown() state.running=false state.autoFarm=false state.fullAutoQuest=false state.autoGetQuests=false
