@@ -349,7 +349,7 @@ local state = {
 	autoStatReroll = false, statLocks = {}, statTargetGrade = "S", lastStatTime = 0,
 	autoEquipBestBase = false, lastEquipCheck = 0,
 	autoRaid = false, raidBaseId = "marines", raidTier = 1, raidAutoStart = true, raidAutoEngage = true, raidSafeWeepingBud = false, lastBudRetreatAt = 0,
-	raidChestSwapTeam = false, raidLootTeamSlot = 2, _raidPrevTeamSlot = nil,
+	raidChestSwapTeam = false, raidLootTeamSlot = 3, _raidCombatIdsPendingRestore = nil,
 	raidPriority = {}, raidSelectedMaps = {}, raidNoOfferedMatch = false,
 	autoVoteBoons = true, autoReadyNextStage = true, boonPriority = getDefaultBoonPriority(),
 	lastRaidAction = 0, lastIntermissionVoted = "", raidCooldownEnd = 0, raidCooldownUnixEnd = 0, raidWaitFallbackFarm = true, raidWaitWarped = false,
@@ -828,7 +828,7 @@ local function isChestEligible(chestInst, allowKeyChests)
 	return true, chestId, (keyId ~= nil)
 end
 
-local function openEligibleChests(worldFilter, allowKeyChests, statusLabel)
+local function openEligibleChests(worldFilter, allowKeyChests, statusLabel, guard)
 	local net = ReplicatedStorage:FindFirstChild("Network")
 	local openRemote = net and net:FindFirstChild("OpenChest")
 	if not openRemote then return 0 end
@@ -836,7 +836,7 @@ local function openEligibleChests(worldFilter, allowKeyChests, statusLabel)
 	for _, inst in ipairs(CollectionService:GetTagged("Chest")) do
 		if (not worldFilter or worldFilter == "All" or isModelInWorld(inst, worldFilter)) then
 			local ok, cid, isKey = isChestEligible(inst, allowKeyChests)
-			if ok then
+			if ok and (not guard or guard(inst)) then
 		local _, _, hrp = getCharacterParts()
 				local pos = findInstancePosition(inst)
 				if hrp and pos then
@@ -3682,65 +3682,166 @@ function state.getActivePriorityTask(skipNoMatchRaid)
 	return nil
 end
 
+-- A troca de equipe fica restrita aos baús do resultado final.
+-- Durante as ondas, inclusive nos baús secretos, a formação atual permanece equipada.
+local function raidEquippedIds()
+	local snap = getDataSnapshot()
+	local equipped = snap and snap.EquippedChampions
+	if type(equipped) ~= "table" then return nil end
+	local ids, seen = {}, {}
+	for _, entry in ipairs(equipped) do
+		local uid = type(entry) == "table" and (entry.uid or entry.UID or entry.championUid) or entry
+		if (type(uid) == "string" or type(uid) == "number") and not seen[uid] then
+			seen[uid] = true
+			table.insert(ids, uid)
+		end
+	end
+	return #ids > 0 and ids or nil
+end
+
+local function raidSameIds(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
+	local counts = {}
+	for _, uid in ipairs(a) do counts[uid] = (counts[uid] or 0) + 1 end
+	for _, uid in ipairs(b) do
+		if not counts[uid] or counts[uid] == 0 then return false end
+		counts[uid] -= 1
+	end
+	return true
+end
+
+local function raidLootIds()
+	local slot = tonumber(state.raidLootTeamSlot)
+	if not slot or slot < 1 or slot > 5 or slot % 1 ~= 0 then return nil end
+	local snap = getDataSnapshot()
+	if not snap or type(snap.Champions) ~= "table" or type(snap.SavedTeams) ~= "table" then return nil end
+	local entry = snap.SavedTeams[slot] or snap.SavedTeams[tostring(slot)]
+	if type(entry) ~= "table" then return nil end
+	local source = entry
+	for _, key in ipairs({"championUids", "championIds", "Champions", "champions", "members", "Members", "uids", "slots", "Slots", "EquippedChampions"}) do
+		if type(entry[key]) == "table" then source = entry[key] break end
+	end
+	local ids, seen = {}, {}
+	for _, value in ipairs(source) do
+		local uid = type(value) == "table" and (value.uid or value.UID or value.championUid) or value
+		if (type(uid) == "string" or type(uid) == "number")
+			and (snap.Champions[uid] or snap.Champions[tostring(uid)]) and not seen[uid] then
+			table.insert(ids, uid)
+			seen[uid] = true
+		end
+	end
+	return #ids > 0 and ids or nil
+end
+
+local function raidEquipIds(ids)
+	if not ids or #ids == 0 or not raidEquippedIds() then return false end
+	if raidSameIds(raidEquippedIds(), ids) then return true end
+	local net = ReplicatedStorage:FindFirstChild("Network")
+	local remote = net and net:FindFirstChild("SetEquippedChampions")
+	if not remote or not remote:IsA("RemoteEvent") then return false end
+	local payload = {}
+	for i, uid in ipairs(ids) do payload[i] = uid end
+	local sent = pcall(function() remote:FireServer(payload) end)
+	if not sent then return false end
+	local started = os.clock()
+	repeat
+		task.wait(0.12)
+		if raidSameIds(raidEquippedIds(), ids) then return true end
+	until os.clock() - started >= 3
+	return false
+end
+
+local function raidFinalResultConfirmed()
+	if (workspace:GetAttribute("GamemodeId") or "") ~= "raid" then return false end
+	local fusion = safeRequire(ReplicatedStorage:FindFirstChild("Packages") and ReplicatedStorage.Packages:FindFirstChild("Fusion"))
+	if fusion and fusion.peek and ClientMatchResultsService
+		and ClientMatchResultsService.MatchOngoing and ClientMatchResultsService.HasMatchResults then
+		local ok, ongoing, results = pcall(function()
+			return fusion.peek(ClientMatchResultsService.MatchOngoing),
+				fusion.peek(ClientMatchResultsService.HasMatchResults)
+		end)
+		if ok then
+			if ongoing == true then return false end
+			if ongoing == false and results == true then return true end
+		end
+	end
+	for _, gui in ipairs(PlayerGui:GetChildren()) do
+		if gui:IsA("ScreenGui") and gui.Enabled and gui.Name:lower():find("matchresult", 1, true) then
+			local root = gui:FindFirstChild("MatchResultsRoot")
+			local panel = root and root:FindFirstChild("MatchResults")
+			if panel and panel:IsA("GuiObject") and panel.Visible then return true end
+		end
+	end
+	return false
+end
+
+local raidFinalChestAttempts = setmetatable({}, {__mode = "k"})
+local function raidClaimFinalChestWithLootTeam(statusLabel)
+	if not raidFinalResultConfirmed() then return end
+	local chests = {}
+	for _, chest in ipairs(CollectionService:GetTagged("Chest")) do
+		if chest and chest.Parent and isChestEligible(chest, state.openKeyChests)
+			and os.clock() - (raidFinalChestAttempts[chest] or -100) >= 20 then
+			table.insert(chests, chest)
+		end
+	end
+	if #chests == 0 then return end
+	if state._raidCombatIdsPendingRestore then
+		if not raidEquipIds(state._raidCombatIdsPendingRestore) then
+			if statusLabel then statusLabel.Text = "  [Raid] Aguardando retorno da equipe de combate" end
+			return
+		end
+		state._raidCombatIdsPendingRestore = nil
+	end
+	local original, loot = raidEquippedIds(), raidLootIds()
+	if not original or not loot then
+		if statusLabel then statusLabel.Text = "  [Raid] Configure uma equipe de sorte salva para o baú final" end
+		return
+	end
+	if statusLabel then statusLabel.Text = "  [Raid] Equipando equipe de sorte para baú final..." end
+	local equipped = raidEquipIds(loot)
+	if equipped and raidFinalResultConfirmed() and raidSameIds(raidEquippedIds(), loot) then
+		local selected = {}
+		for _, chest in ipairs(chests) do selected[chest] = true end
+		openEligibleChests("All", state.openKeyChests, statusLabel, function(chest)
+			if not selected[chest] or not raidFinalResultConfirmed()
+				or not raidSameIds(raidEquippedIds(), loot) then return false end
+			raidFinalChestAttempts[chest] = os.clock()
+			return true
+		end)
+	elseif statusLabel then
+		statusLabel.Text = "  [Raid] Equipe de sorte não confirmada; baú preservado"
+	end
+	if not raidSameIds(raidEquippedIds(), original) then
+		local restored = raidEquipIds(original)
+		if not restored then
+			state._raidCombatIdsPendingRestore = original
+			warn("[ACX Raid] Não foi possível confirmar o retorno da equipe de combate")
+			if statusLabel then statusLabel.Text = "  [Raid] Verifique a equipe de combate" end
+		end
+	end
+	if state.restoreIdentity then state.restoreIdentity() end
+end
+
 local function stepAutoRaidAndStage(statusLabel)
 	local gm = workspace:GetAttribute("GamemodeId") or "overworld"
 	if state.autoSkipCutscenes and (gm == "stage" or gm == "raid") then skipStageCutscenesStep() end
 	if gm == "stage" then
 		if not state.pendingPostRunReturn then state.pendingPostRunReturn = true saveConfig() end
 	end
-	if gm ~= "raid" and state._raidPrevTeamSlot then
-		state.switchToTeamSlot(state._raidPrevTeamSlot)
-		state._raidPrevTeamSlot = nil
-	end
 	if gm == "raid" and state.autoRaid then
+		if state._raidCombatIdsPendingRestore and raidEquipIds(state._raidCombatIdsPendingRestore) then
+			state._raidCombatIdsPendingRestore = nil
+		end
 		if (state.autoOpenChests or state.autoOpenChest) and (os.clock() - state.lastChestCheck) >= 1.5 then
 			state.lastChestCheck = os.clock()
-			if state.raidChestSwapTeam and state.hasEligibleChest("All", state.openKeyChests) then
-				if workspace:GetAttribute("RunOver") ~= true then
-					if statusLabel then pcall(function() statusLabel.Text = "  [Raid] Waiting for RunOver before Loot Team swap..." end) end
-					for _ = 1, 18 do
-						if workspace:GetAttribute("RunOver") == true or not state.running then break end
-						task.wait(0.15)
-					end
-				end
-				local targetSlot = tonumber(state.raidLootTeamSlot) or 2
-				local prevSlot = state.getActiveTeamSlot()
-				if workspace:GetAttribute("RunOver") == true and prevSlot and prevSlot ~= targetSlot then
-					state._raidPrevTeamSlot = prevSlot
-					if statusLabel then pcall(function() statusLabel.Text = "  [Raid] Switching to Loot Team #" .. tostring(targetSlot) .. "..." end) end
-					state.switchToTeamSlot(targetSlot)
-					for _ = 1, 12 do
-						if state.getActiveTeamSlot() == targetSlot or not state.running then break end
-						task.wait(0.15)
-					end
-					if state.restoreIdentity then state.restoreIdentity() end
-				end
-				openEligibleChests("All", state.openKeyChests, statusLabel)
-				if state.openKeyChests then
-					task.wait(0.35)
-					if state.hasEligibleChest("All", true) then
-						openEligibleChests("All", true, statusLabel)
-					end
-				end
-				if state._raidPrevTeamSlot then
-					task.wait(0.25)
-					if statusLabel then pcall(function() statusLabel.Text = "  [Raid] Restoring Team #" .. tostring(state._raidPrevTeamSlot) .. "..." end) end
-					state.switchToTeamSlot(state._raidPrevTeamSlot)
-					for _ = 1, 10 do
-						if state.getActiveTeamSlot() == state._raidPrevTeamSlot or not state.running then break end
-						task.wait(0.15)
-					end
-					state._raidPrevTeamSlot = nil
-					if state.restoreIdentity then state.restoreIdentity() end
-				end
+			if state._raidCombatIdsPendingRestore then
+				if statusLabel then statusLabel.Text = "  [Raid] Aguardando equipe de combate" end
+			elseif state.raidChestSwapTeam and raidFinalResultConfirmed() then
+				raidClaimFinalChestWithLootTeam(statusLabel)
 			else
+				-- Baús secretos das ondas são abertos com o time de combate, sem troca.
 				openEligibleChests("All", state.openKeyChests, statusLabel)
-				if state.openKeyChests then
-					task.wait(0.35)
-					if state.hasEligibleChest("All", true) then
-						openEligibleChests("All", true, statusLabel)
-					end
-				end
 			end
 		end
 		local raidVote = (state.afterMatchVote == "next") and "next" or "retry"
@@ -4120,7 +4221,7 @@ local B4N_PTBR = {
     {"Auto Open Raid Chests", "Abrir Baús da Raid"},
     {"Open Big / Key Chests", "Abrir Baús Grandes e de Chave"},
     {"Safe Weeping Bud (Kite)", "Evitar Weeping Bud"},
-    {"Swap Loot Team for Chests", "Trocar para Equipe de Drop nos Baús"},
+    {"Swap Loot Team for Chests", "Time de sorte no baú final"},
     {"Farm Other on Raid Wait", "Farmar Enquanto Espera"},
     {"Auto-Start Tower", "Iniciar Torre"},
     {"Auto-Claim On Result", "Resgatar Resultado"},
@@ -4864,8 +4965,9 @@ local function createTab(name, order)
 	addCorner(b, 9)
     b.TextXAlignment = Enum.TextXAlignment.Left
     local pad = Instance.new("UIPadding", b)
-    pad.PaddingLeft = UDim.new(0, 39)
-    tabIconLabels[name] = drawNeonIcon(b, name, UDim2.fromOffset(7,7),
+    pad.PaddingLeft = UDim.new(0, 49)
+    b.TextTruncate = Enum.TextTruncate.AtEnd
+    tabIconLabels[name] = drawNeonIcon(b, name, UDim2.fromOffset(10,7),
         active and THEME.bg or THEME.accentSoft)
     b.MouseEnter:Connect(function() if state.activeTab ~= name then uiTween(b,0.12,{BackgroundColor3=THEME.controlHover}) end end)
     b.MouseLeave:Connect(function() if state.activeTab ~= name then uiTween(b,0.12,{BackgroundColor3=THEME.control}) end end)
@@ -5401,7 +5503,7 @@ do
 	createToggleRow(rR, "Open Big / Key Chests", UDim2.fromOffset(8,188), UDim2.new(1,-16,0,30), state.openKeyChests, THEME.amber, function(v) state.openKeyChests=v end)
 	createToggleRow(rR, "Safe Weeping Bud (Kite)", UDim2.fromOffset(8,224), UDim2.new(1,-16,0,30), state.raidSafeWeepingBud, THEME.amber, function(v) state.raidSafeWeepingBud=v end)
 	createToggleRow(rR, "Swap Loot Team for Chests", UDim2.fromOffset(8,260), UDim2.new(1,-16,0,30), state.raidChestSwapTeam, THEME.amber, function(v) state.raidChestSwapTeam=v end)
-	createDropdown({ parent=rR, title="Loot Team", pos=UDim2.fromOffset(8,296), size=UDim2.new(1,-16,0,28), multi=false, stateKey="raidLootTeamSlot", getItems=state.getTeamSlotChoices, getDisplayText=function() return "Team " .. tostring(state.raidLootTeamSlot or 2) end })
+	createDropdown({ parent=rR, title="Equipe de sorte", pos=UDim2.fromOffset(8,296), size=UDim2.new(1,-16,0,28), multi=false, stateKey="raidLootTeamSlot", getItems=state.getTeamSlotChoices, getDisplayText=function() return "Equipe " .. tostring(state.raidLootTeamSlot or 3) end })
 
 	local boonsCard = createCard(bV, UDim2.fromOffset(0,0), UDim2.new(1,0,1,0))
 	mkLbl(boonsCard, UDim2.fromOffset(10,6), UDim2.new(0.65,0,0,22), "Drag rows (or ^/v) to rank Boon Priority (#1 = Top)", THEME.muted, 11, false, Enum.Font.GothamSemibold)
