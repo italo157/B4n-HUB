@@ -349,7 +349,8 @@ local state = {
 	autoStatReroll = false, statLocks = {}, statTargetGrade = "S", lastStatTime = 0,
 	autoEquipBestBase = false, lastEquipCheck = 0,
 	autoRaid = false, raidBaseId = "marines", raidTier = 1, raidAutoStart = true, raidAutoEngage = true, raidSafeWeepingBud = false, lastBudRetreatAt = 0,
-	raidChestSwapTeam = false, raidLootTeamSlot = 3, _raidCombatIdsPendingRestore = nil,
+	raidChestSwapTeam = false, raidCombatTeamSlot = 2, raidLootTeamSlot = 3,
+	raidRegisteredTeams = {}, raidCombatTeamIds = {}, raidLootTeamIds = {}, raidTeamStatus = "Aguardando configuração", _raidCombatIdsPendingRestore = nil,
 	raidPriority = {}, raidSelectedMaps = {}, raidNoOfferedMatch = false,
 	autoVoteBoons = true, autoReadyNextStage = true, boonPriority = getDefaultBoonPriority(),
 	lastRaidAction = 0, lastIntermissionVoted = "", raidCooldownEnd = 0, raidCooldownUnixEnd = 0, raidWaitFallbackFarm = true, raidWaitWarped = false,
@@ -390,7 +391,7 @@ local PERSIST_KEYS = {
 	"autoClaimRewards","autoChristmasGifts","autoDefense","rewardSources","autoSummon","summonBanner","summonCount","summonBooster","summonDelay","skipAnimation",
 	"stopSummonTargets","autoLockHigh","autoDismantle","dismantleRarities","traitUnitUid","traitSlot","targetTraits",
 	"traitSafetyGuard","traitPool","traitMinTokens","unitSelectedUid","unitFeedFruit","unitBulkRarities","unitShinyGuard","statLocks","statTargetGrade","autoEquipBestBase",
-	"autoRaid","raidBaseId","raidTier","raidAutoStart","raidAutoEngage","raidSafeWeepingBud","raidChestSwapTeam","raidLootTeamSlot","raidPriority","raidSelectedMaps","raidWaitFallbackFarm","raidCooldownUnixEnd","taskPriority","autoVoteBoons","autoReadyNextStage","boonPriority","antiAfk",
+	"autoRaid","raidBaseId","raidTier","raidAutoStart","raidAutoEngage","raidSafeWeepingBud","raidChestSwapTeam","raidCombatTeamSlot","raidLootTeamSlot","raidRegisteredTeams","raidCombatTeamIds","raidLootTeamIds","raidPriority","raidSelectedMaps","raidWaitFallbackFarm","raidCooldownUnixEnd","taskPriority","autoVoteBoons","autoReadyNextStage","boonPriority","antiAfk",
 	"autoTower","towerId","towerAutoStart","towerAutoEngage","towerAutoClaim",
 	"autoStage","stageMissionId","stageAutoStart","stageAutoEngage","autoSkipCutscenes","afterMatchVote",
 	"returnServerMode","savedServerPlaceId","savedServerJobId","savedServerIsPrivate","preRunPlaceId","preRunJobId","preRunIsPrivate","pendingPostRunReturn",
@@ -3710,8 +3711,13 @@ local function raidSameIds(a, b)
 	return true
 end
 
-local function raidLootIds()
-	local slot = tonumber(state.raidLootTeamSlot)
+local function raidCopyIds(ids)
+	local copy = {}
+	for i, uid in ipairs(ids or {}) do copy[i] = uid end
+	return copy
+end
+
+local function raidSavedIds(slot)
 	if not slot or slot < 1 or slot > 5 or slot % 1 ~= 0 then return nil end
 	local snap = getDataSnapshot()
 	if not snap or type(snap.Champions) ~= "table" or type(snap.SavedTeams) ~= "table" then return nil end
@@ -3731,6 +3737,56 @@ local function raidLootIds()
 		end
 	end
 	return #ids > 0 and ids or nil
+end
+
+local function raidSelectIds(kind)
+	local slot = tonumber(kind == "combat" and state.raidCombatTeamSlot or state.raidLootTeamSlot) or 0
+	local registered = type(state.raidRegisteredTeams) == "table" and state.raidRegisteredTeams or {}
+	if slot >= 1 and slot <= 5 and slot % 1 == 0 then
+		local ids = registered[tostring(slot)] or registered[slot]
+		if type(ids) == "table" and #ids > 0 then return raidCopyIds(ids) end
+		return raidSavedIds(slot)
+	end
+	local manual = kind == "combat" and state.raidCombatTeamIds or state.raidLootTeamIds
+	if type(manual) == "table" and #manual > 0 then return raidCopyIds(manual) end
+	return nil
+end
+
+local function raidCombatIds() return raidSelectIds("combat") end
+local function raidLootIds() return raidSelectIds("loot") end
+
+local function raidTeamChoices()
+	local choices = {}
+	for slot = 1, 5 do
+		local registered = type(state.raidRegisteredTeams) == "table"
+			and (state.raidRegisteredTeams[tostring(slot)] or state.raidRegisteredTeams[slot])
+		local ids = type(registered) == "table" and #registered > 0 and registered or raidSavedIds(slot)
+		local label = "Equipe " .. slot .. (ids and (" (" .. #ids .. " personagens)") or " (vazia)")
+		if registered and #registered > 0 then label = label .. " - registrada" end
+		table.insert(choices, {label = label, value = slot})
+	end
+	table.insert(choices, {label = "Equipe manual registrada", value = 0})
+	return choices
+end
+
+local function raidCaptureEquipped(kind)
+	local ids = raidEquippedIds()
+	if not ids then
+		state.raidTeamStatus = "Equipe equipada não identificada; registro cancelado"
+		return false
+	end
+	local slot = tonumber(kind == "combat" and state.raidCombatTeamSlot or state.raidLootTeamSlot) or 0
+	local copy = raidCopyIds(ids)
+	if kind == "combat" then state.raidCombatTeamIds = copy else state.raidLootTeamIds = copy end
+	if slot >= 1 and slot <= 5 and slot % 1 == 0 then
+		if type(state.raidRegisteredTeams) ~= "table" then state.raidRegisteredTeams = {} end
+		state.raidRegisteredTeams[tostring(slot)] = raidCopyIds(ids)
+	end
+	local saved, err = saveConfig()
+	state.raidTeamStatus = (kind == "combat" and "Combate" or "Sorte") .. ": "
+		.. #ids .. " personagens registrados" .. (saved and "" or " (falha ao salvar)")
+	if not saved then warn("[ACX Raid] Registro de equipe: " .. tostring(err)) end
+	return saved
 end
 
 local function raidEquipIds(ids)
@@ -3793,9 +3849,13 @@ local function raidClaimFinalChestWithLootTeam(statusLabel)
 		end
 		state._raidCombatIdsPendingRestore = nil
 	end
-	local original, loot = raidEquippedIds(), raidLootIds()
+	local original, loot = raidCombatIds(), raidLootIds()
 	if not original or not loot then
-		if statusLabel then statusLabel.Text = "  [Raid] Configure uma equipe de sorte salva para o baú final" end
+		if statusLabel then statusLabel.Text = "  [Raid] Configure equipes de combate e sorte para o baú final" end
+		return
+	end
+	if raidSameIds(original, loot) then
+		if statusLabel then statusLabel.Text = "  [Raid] Equipes de combate e sorte estão iguais" end
 		return
 	end
 	if statusLabel then statusLabel.Text = "  [Raid] Equipando equipe de sorte para baú final..." end
@@ -3931,6 +3991,17 @@ local function stepAutoRaidAndStage(statusLabel)
 		end
 		local topTask = state.getActivePriorityTask()
 		if topTask == "autoRaid" and state.autoRaid and (state.raidAutoStart or true) and net then
+			if state.raidChestSwapTeam and (state.raidCooldownEnd or 0) <= os.clock() then
+				local combat, loot = raidCombatIds(), raidLootIds()
+				if not combat or not loot or raidSameIds(combat, loot) then
+					if statusLabel then statusLabel.Text = "  [Raid] Configure equipes de combate e sorte diferentes" end
+					return
+				end
+				if not raidEquipIds(combat) then
+					if statusLabel then statusLabel.Text = "  [Raid] Aguardando confirmação da equipe de combate" end
+					return
+				end
+			end
 			if (state.raidCooldownEnd or 0) > os.clock() then
 				if statusLabel and not state.autoFarm and not state.fullAutoQuest and not state.autoBoss then
 					local rem = math.max(0, math.ceil(state.raidCooldownEnd - os.clock()))
@@ -5415,11 +5486,12 @@ end
 do
 	local raidSubBar = Instance.new("Frame", pages.Raids) raidSubBar.Size, raidSubBar.BackgroundTransparency = UDim2.new(1,0,0,28), 1
 	local raidSubViews, raidSubBtns = {}, {}
-	local rV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Raid", "Raid", 1, 5, state.raidsSubTab, function(k) state.raidsSubTab=k end)
-	local bV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Boons", "Boons", 2, 5, state.raidsSubTab, function(k) state.raidsSubTab=k end)
-	local twV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Tower", "Tower", 3, 5, state.raidsSubTab, function(k) state.raidsSubTab=k end)
-	local stV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Stage", "Raid(Quest)", 4, 5, state.raidsSubTab, function(k) state.raidsSubTab=k end)
-	local svV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Server", "Server", 5, 5, state.raidsSubTab, function(k) state.raidsSubTab=k end)
+	local rV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Raid", "Raid", 1, 6, state.raidsSubTab, function(k) state.raidsSubTab=k end)
+	local bV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Boons", "Boons", 2, 6, state.raidsSubTab, function(k) state.raidsSubTab=k end)
+	local twV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Tower", "Tower", 3, 6, state.raidsSubTab, function(k) state.raidsSubTab=k end)
+	local stV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Stage", "Raid(Quest)", 4, 6, state.raidsSubTab, function(k) state.raidsSubTab=k end)
+	local svV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Server", "Server", 5, 6, state.raidsSubTab, function(k) state.raidsSubTab=k end)
+	local teamsV = makeSubTabBtn(raidSubBar, pages.Raids, raidSubBtns, raidSubViews, "Times", "Times", 6, 6, state.raidsSubTab, function(k) state.raidsSubTab=k end)
 
 	local rL, rR = createCard(rV, UDim2.fromOffset(0,0), UDim2.new(0.5,-4,1,0), true), createCard(rV, UDim2.new(0.5,4,0,0), UDim2.new(0.5,-4,1,0), true)
 	createStateButton(rL, "Auto Raid", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,32), "autoRaid")
@@ -5502,8 +5574,34 @@ do
 	createToggleRow(rR, "Auto Open Raid Chests", UDim2.fromOffset(8,152), UDim2.new(1,-16,0,30), state.autoOpenChests, THEME.green, function(v) state.autoOpenChests=v state.autoOpenChest=v end)
 	createToggleRow(rR, "Open Big / Key Chests", UDim2.fromOffset(8,188), UDim2.new(1,-16,0,30), state.openKeyChests, THEME.amber, function(v) state.openKeyChests=v end)
 	createToggleRow(rR, "Safe Weeping Bud (Kite)", UDim2.fromOffset(8,224), UDim2.new(1,-16,0,30), state.raidSafeWeepingBud, THEME.amber, function(v) state.raidSafeWeepingBud=v end)
-	createToggleRow(rR, "Swap Loot Team for Chests", UDim2.fromOffset(8,260), UDim2.new(1,-16,0,30), state.raidChestSwapTeam, THEME.amber, function(v) state.raidChestSwapTeam=v end)
-	createDropdown({ parent=rR, title="Equipe de sorte", pos=UDim2.fromOffset(8,296), size=UDim2.new(1,-16,0,28), multi=false, stateKey="raidLootTeamSlot", getItems=state.getTeamSlotChoices, getDisplayText=function() return "Equipe " .. tostring(state.raidLootTeamSlot or 3) end })
+	local teamsCard = createCard(teamsV, UDim2.fromOffset(0,0), UDim2.new(1,0,1,0), true)
+	createToggleRow(teamsCard, "Time de sorte no baú final", UDim2.fromOffset(8,8), UDim2.new(1,-16,0,32), state.raidChestSwapTeam, THEME.amber, function(v)
+		state.raidChestSwapTeam = v
+		saveConfig()
+	end)
+	createDropdown({parent=teamsCard, title="Equipe de combate", pos=UDim2.fromOffset(8,52), size=UDim2.new(1,-16,0,30),
+		multi=false, stateKey="raidCombatTeamSlot", getItems=raidTeamChoices,
+		onToggle=function(v) state.raidCombatTeamSlot=v saveConfig() end,
+		getDisplayText=function() local n=tonumber(state.raidCombatTeamSlot) or 0 return n > 0 and ("Equipe " .. n) or "Manual" end})
+	createDropdown({parent=teamsCard, title="Equipe de sorte", pos=UDim2.fromOffset(8,92), size=UDim2.new(1,-16,0,30),
+		multi=false, stateKey="raidLootTeamSlot", getItems=raidTeamChoices,
+		onToggle=function(v) state.raidLootTeamSlot=v saveConfig() end,
+		getDisplayText=function() local n=tonumber(state.raidLootTeamSlot) or 0 return n > 0 and ("Equipe " .. n) or "Manual" end})
+	createPrimaryButton(teamsCard, "Registrar time EQUIPADO como COMBATE", UDim2.fromOffset(8,136), UDim2.new(1,-16,0,30), THEME.accent,
+		function() raidCaptureEquipped("combat") end)
+	createPrimaryButton(teamsCard, "Registrar time EQUIPADO como SORTE", UDim2.fromOffset(8,174), UDim2.new(1,-16,0,30), THEME.green,
+		function() raidCaptureEquipped("loot") end)
+	local teamsStatus = mkLbl(teamsCard, UDim2.fromOffset(12,214), UDim2.new(1,-24,0,82),
+		"Aguardando configuração", THEME.muted, 12, true, Enum.Font.GothamSemibold)
+	task.spawn(function()
+		while state.running and teamsStatus.Parent do
+			local combat, loot = raidCombatIds(), raidLootIds()
+			teamsStatus.Text = "Combate: " .. (combat and (#combat .. " personagens OK") or "não registrado")
+				.. "  |  Sorte: " .. (loot and (#loot .. " personagens OK") or "não registrado")
+				.. "\n" .. tostring(state.raidTeamStatus)
+			task.wait(0.8)
+		end
+	end)
 
 	local boonsCard = createCard(bV, UDim2.fromOffset(0,0), UDim2.new(1,0,1,0))
 	mkLbl(boonsCard, UDim2.fromOffset(10,6), UDim2.new(0.65,0,0,22), "Drag rows (or ^/v) to rank Boon Priority (#1 = Top)", THEME.muted, 11, false, Enum.Font.GothamSemibold)
